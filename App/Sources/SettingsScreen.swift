@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 import FormCheckCore
 import UniformTypeIdentifiers
 
@@ -76,7 +77,7 @@ struct SettingsScreen: View {
                     Toggle(isOn: $cutsAtHit) {
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Cut golf swings at the hit").font(.subheadline.weight(.semibold))
-                            Text("The microphone hears the hit. No sound is kept.").font(.footnote).foregroundStyle(.secondary)
+                            Text(AVCaptureDevice.authorizationStatus(for: .audio) == .denied ? "Off for now: iOS does not let Form Check use the microphone." : "The microphone hears the hit. No sound is kept.").font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                     .tint(film).accessibilityIdentifier("settings-hit")

@@ -204,7 +204,7 @@ extension FilmCamera: AVCaptureFileOutputRecordingDelegate {
         say(.began)
     }
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo url: URL, from connections: [AVCaptureConnection], error: Error?) {
-        let hit = ear.end()
+        let hit = ear.end(length: output.recordedDuration.seconds)
         guard let error else { say(.ended(FilmTakes.keep(url), nil, hit)); return }
         let e = error as NSError
         // Stopping at the set length, or by a call, comes as an "error" although the file is whole.
@@ -226,11 +226,11 @@ private final class FilmEar: NSObject, AVCaptureAudioDataOutputSampleBufferDeleg
     func begin() { queue.sync { finder = HitFinder(); start = nil } }
     func filmBegan(at time: Double) { queue.sync { start = time.isFinite ? time : nil } }
     /// Where the hit was, in seconds of the film; nil when none was heard.
-    func end() -> Double? {
+    func end(length: Double) -> Double? {
         queue.sync {
             defer { finder = nil; start = nil }
             guard let start else { return nil }
-            return finder?.hit(from: start)
+            return finder?.hit(from: start, length: length)
         }
     }
 

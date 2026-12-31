@@ -185,6 +185,8 @@ final class Library: ObservableObject {
         }
     }
 
+    func forgetPictures() { pictures.removeAllObjects() }
+
     /// A small still picture of the clip for lists, about `side` points on its longer side.
     func thumbnail(for clip: Clip, side: CGFloat) async -> PlatformImage? {
         let key = "\(clip.sample)|\(clip.cloudID)|\(Int(side))" as NSString

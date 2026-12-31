@@ -59,4 +59,21 @@ final class SwingRulesTests: XCTestCase {
         c.stills = [2.6, 3.6, 5]
         XCTAssertEqual(Swing.stills(of: c, hands: hands), [2.6, 3.6, 4, 5], "what he set himself wins")
     }
+
+    func testATapAtTheEndOfTheFilmIsNotTheHit() {
+        var f = HitFinder()
+        let rate = 8000.0
+        var sound = [Float](repeating: 0.004, count: Int(6 * rate))
+        for k in 0..<40 { sound[Int(3 * rate) + k] = 0.3; sound[Int(4.9 * rate) + k] = 0.9 }
+        sound.withUnsafeBufferPointer { f.add($0, rate: rate, at: 10) }
+        XCTAssertEqual(f.hit(from: 10)!, 4.892, accuracy: 0.02)
+        XCTAssertEqual(f.hit(from: 10, length: 5)!, 2.992, accuracy: 0.02)
+    }
+    func testANewMomentForgetsMovedStills() {
+        var c = Clip(personID: "p_1", movementID: "mv_driver", seconds: 5)
+        c.moment = 2; c.stills = [1, 1.7, 3]
+        Swing.setMoment(&c, to: 2.05); XCTAssertEqual(c.stills.count, 3)
+        Swing.setMoment(&c, to: 2.6); XCTAssertTrue(c.stills.isEmpty); XCTAssertEqual(c.moment, 2.6)
+        XCTAssertFalse(Swing.cut(&c, at: 9))
+    }
 }

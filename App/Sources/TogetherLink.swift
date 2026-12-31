@@ -23,6 +23,10 @@ final class TogetherLink: ObservableObject {
     @Published private(set) var waiting = 0
     /// Videos wait for Wi-Fi: this device is on a mobile connection.
     @Published private(set) var waitsForWiFi = false
+    /// Some of his clips cannot be sent: Photos is closed to the app, their video is not on this device, or it failed.
+    @Published private(set) var photosClosed = false
+    @Published private(set) var elsewhere = 0
+    @Published private(set) var stopping = false
     @Published private(set) var guests: [SharedClip] = []
 
     weak var store: Store?
@@ -33,6 +37,14 @@ final class TogetherLink: ObservableObject {
     private var onWiFi = false
     private var loop: Task<Void, Never>?
     private var again = false
+    private var runner: Task<Void, Never>?
+    /// Inviting, joining and stopping change whose place is looked at: no syncing meanwhile.
+    private var halted = false
+    /// The Film page is open: making and sending videos would take pictures away from the camera.
+    var filming = false { didSet { if filming { runner?.cancel() } else if oldValue, role != .none { sync() } } }
+    /// Clips that could not be made ready are tried again after ten minutes, not every minute.
+    private var tryAgain: [String: Date] = [:]
+    private var joinedAt: Date?
     private static let zoneName = "Together", type = "SharedClip"
     private nonisolated static var off: Bool { Store.isDemo || Store.isUITesting }
 
@@ -84,8 +96,10 @@ final class TogetherLink: ObservableObject {
 
     /// The other person's name, as it stands in this app's list.
     var otherName: String {
-        let people = store?.all.livePersons ?? []
-        return (role == .member ? people.first : people.dropFirst().first)?.name ?? "the other person"
+        // Whose clips came, not a guess from the order of the names.
+        let count = Dictionary(grouping: guests, by: \.clip.personID).mapValues(\.count)
+        guard let most = count.max(by: { ($0.value, $1.key) < ($1.value, $0.key) })?.key else { return "the other person" }
+        return store?.all.person(most)?.name ?? "the other person"
     }
 
     // MARK: Running
@@ -105,11 +119,11 @@ final class TogetherLink: ObservableObject {
 
     /// Down first, then up. One at a time; asked again meanwhile, it runs once more afterwards.
     func sync() {
-        guard !Self.off else { return }
+        guard !Self.off, !halted, !filming else { return }
         if busy { again = true; return }
         busy = true
         let hold = BackgroundHold("Share clips")
-        Task {
+        runner = Task {
             defer { busy = false; hold.end(); if again { again = false; sync() } }
             do {
                 if role == .none { try await findOut() }
@@ -118,8 +132,22 @@ final class TogetherLink: ObservableObject {
                 try await push()
                 lastSynced = Date()
                 problem = ""
-            } catch { heard(error) }
+            } catch {
+                // Broken off by this app itself: nothing is wrong.
+                if !Task.isCancelled { heard(error) }
+            }
         }
+    }
+    /// Ends a sync that is running and keeps new ones away until `body` is done.
+    private func alone(_ body: () async -> Void) async {
+        guard !halted else { return }
+        halted = true
+        runner?.cancel()
+        await runner?.value
+        again = false
+        await body()
+        halted = false
+        if role != .none { sync() }
     }
 
     /// The link was made on another device of his: this one finds it by itself.
@@ -144,7 +172,10 @@ final class TogetherLink: ObservableObject {
     private func forget() {
         role = .none; shareURL = nil; known = [:]; token = nil; waiting = 0; waitsForWiFi = false; lastSynced = nil
         for k in ["togetherRole", "togetherURL", "togetherOwner"] { defaults.removeObject(forKey: k) }
+        photosClosed = false; elsewhere = 0; tryAgain = [:]; joinedAt = nil
         try? FileManager.default.removeItem(at: Self.folder)
+        try? FileManager.default.removeItem(at: Self.videoFile("").deletingLastPathComponent())
+        Library.shared.forgetPictures()
         guests = []; store?.guests = []
     }
 
@@ -155,6 +186,8 @@ final class TogetherLink: ObservableObject {
             case .changeTokenExpired: token = nil; known = [:]; again = true; return
             case .zoneNotFound, .userDeletedZone:
                 guard role != .none else { break }
+                // Just joined: iCloud can need a moment until the shared place shows here.
+                if let joinedAt, Date().timeIntervalSince(joinedAt) < 600 { problem = ""; return }
                 forget(); problem = "Sharing was stopped. The clips from the other iPhone are gone from this device; yours are all here."
                 return
             default: break
@@ -181,7 +214,7 @@ final class TogetherLink: ObservableObject {
         keep(); tellGuests()
     }
     private func take(_ record: CKRecord, _ name: String) {
-        guard let raw = record["info"] as? Data, var shared = try? JSONDecoder.app.decode(SharedClip.self, from: raw), shared.clip.id == name, let by = record["by"] as? String else { return }
+        guard let raw = record["info"] as? Data, var shared = try? JSONDecoder.app.decode(SharedClip.self, from: raw).cleaned, shared.clip.id == name, let by = record["by"] as? String else { return }
         // Whatever the other side wrote: here it is a clip to look at, and nothing else.
         shared.clip.cloudID = Clip.guestMark + name
         shared.clip.sample = ""
@@ -210,10 +243,12 @@ final class TogetherLink: ObservableObject {
             return k.by == me && (Together.packed(clip, in: all).changedAt > k.shared.changedAt)
         }
         waiting = todo.count
-        waitsForWiFi = false
+        waitsForWiFi = false; photosClosed = false; elsewhere = 0
         var firstProblem: Error?
         for clip in todo {
             guard role.rawValue == me else { return }
+            try Task.checkCancellation()
+            if let t = tryAgain[clip.id], t > Date() { continue }
             let shared = Together.packed(clip, in: all), part = Together.partName(of: clip)
             do {
                 if let k = known[clip.id], k.part == part {
@@ -221,7 +256,11 @@ final class TogetherLink: ObservableObject {
                     try await save(shared, part: part, video: nil, still: nil)
                 } else {
                     guard onWiFi else { waitsForWiFi = true; continue }
-                    guard let video = try await copy(of: clip) else { continue }      // not on this device: another one of his sends it
+                    guard let video = try await copy(of: clip) else {
+                        // Not on this device: another one of his sends it.
+                        if !photosClosed { elsewhere += 1; waiting -= 1 }
+                        continue
+                    }
                     defer { try? FileManager.default.removeItem(at: video) }
                     let still = await stillCopy(video, at: shared.clip.moment ?? 0)
                     defer { if let still { try? FileManager.default.removeItem(at: still) } }
@@ -230,7 +269,11 @@ final class TogetherLink: ObservableObject {
                 waiting -= 1
             } catch let e as CKError where [.networkUnavailable, .networkFailure, .notAuthenticated, .quotaExceeded, .zoneNotFound, .userDeletedZone, .requestRateLimited, .serviceUnavailable, .permissionFailure].contains(e.code) {
                 throw e         // the next one would fail as well
-            } catch { if firstProblem == nil { firstProblem = error } }
+            } catch {
+                try Task.checkCancellation()
+                tryAgain[clip.id] = Date().addingTimeInterval(600)
+                if firstProblem == nil { firstProblem = error }
+            }
         }
         if let firstProblem { throw firstProblem }
     }
@@ -252,7 +295,13 @@ final class TogetherLink: ObservableObject {
 
     /// A smaller copy of the part that is sent. Nil when the video is not on this device or cannot be read here.
     private func copy(of clip: Clip) async throws -> URL? {
-        guard case .asset(let asset) = await Library.shared.video(for: clip) else { return nil }
+        let asset: AVAsset
+        switch await Library.shared.video(for: clip) {
+        case .asset(let a): asset = a
+        case .missing: return nil
+        case .noAccess: photosClosed = true; return nil
+        case .failed(let why): throw Library.LibraryError.failed(why)
+        }
         let p = Together.part(of: clip)
         // Only the picture travels: a video from Photos can hold talk, or the place where it was filmed.
         let part = AVMutableComposition()
@@ -266,7 +315,7 @@ final class TogetherLink: ObservableObject {
         for preset in [AVAssetExportPresetHEVC1920x1080, AVAssetExportPresetPassthrough] {
             guard let export = AVAssetExportSession(asset: part, presetName: preset) else { continue }
             export.metadataItemFilter = .forSharing()
-            do { try await export.export(to: to, as: .mov); return to } catch { try? FileManager.default.removeItem(at: to) }
+            do { try await export.export(to: to, as: .mov); return to } catch { try? FileManager.default.removeItem(at: to); try Task.checkCancellation() }
         }
         throw Library.LibraryError.failed("A clip could not be made ready for sharing.")
     }
@@ -328,9 +377,15 @@ final class TogetherLink: ObservableObject {
 
     func invite(_ email: String) async {
         let mail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !Self.off, role == .none, !busy else { return }
+        guard !Self.off, role == .none, !halted else { return }
         guard mail.contains("@") else { problem = "Write the Apple email of the other person first."; return }
-        busy = true; problem = ""
+        problem = ""
+        await alone { await makeInvitation(mail) }
+    }
+    private func makeInvitation(_ mail: String) async {
+        // Meanwhile the link may have been found, made on another of his devices.
+        guard role == .none else { return }
+        busy = true
         defer { busy = false }
         do {
             let zone = CKRecordZone.ID(zoneName: Self.zoneName, ownerName: CKCurrentUserDefaultName)
@@ -347,8 +402,6 @@ final class TogetherLink: ObservableObject {
             // Only now is it really shared.
             guard let saved = try r.saveResults[share.recordID]?.get() as? CKShare, let url = saved.url else { throw CKError(.internalError) }
             become(.owner, url: url)
-            again = false
-            Task { sync() }
         } catch { problem = Self.words(error, inviting: true) }
     }
 
@@ -358,20 +411,46 @@ final class TogetherLink: ObservableObject {
         // His own invitation, opened on one of his own devices.
         if invitation.participantRole == .owner { sync(); return }
         problem = ""
+        await alone { await join(invitation) }
+    }
+    private func join(_ invitation: CKShare.Metadata) async {
+        let owner = invitation.share.recordID.zoneID.ownerName
+        // Two links at once would send the clips to where the other one no longer looks.
+        if role == .owner || (role == .member && defaults.string(forKey: "togetherOwner") != owner) {
+            problem = "This device already shares clips. Press Stop sharing first, then open the invitation again."
+            return
+        }
+        guard role == .none else { return }
         do {
             _ = try await container.accept(invitation)
-            defaults.set(invitation.share.recordID.zoneID.ownerName, forKey: "togetherOwner")
+            defaults.set(owner, forKey: "togetherOwner")
+            joinedAt = Date()
             become(.member, url: nil)
-            sync()
         } catch { problem = Self.words(error) }
     }
 
     /// The owner ends it for both and empties the shared place; the other one leaves it.
     func stop() async {
-        guard !Self.off, role != .none, !busy else { return }
+        guard !Self.off, role != .none, !halted else { return }
+        stopping = true
+        await alone { await end() }
+        stopping = false
+    }
+    private func end() async {
         busy = true
         defer { busy = false }
         do {
+            if role == .member {
+                // The place belongs to the other one: what was put there is taken out before leaving it.
+                try await pull()
+                let mine = known.filter { $0.value.by == role.rawValue }.map { CKRecord.ID(recordName: $0.key, zoneID: zoneID) }
+                for from in stride(from: 0, to: mine.count, by: 200) {
+                    let r = try await db.modifyRecords(saving: [], deleting: Array(mine[from..<min(from + 200, mine.count)]), atomically: false)
+                    for one in r.deleteResults.values {
+                        do { try one.get() } catch let e as CKError where e.code == .unknownItem {}
+                    }
+                }
+            }
             _ = try await db.modifyRecordZones(saving: [], deleting: [zoneID])
             forget(); problem = ""
         } catch let e as CKError where e.code == .zoneNotFound || e.code == .userDeletedZone { forget(); problem = "" }
@@ -450,6 +529,7 @@ final class LinkAppDelegate: NSObject, NSApplicationDelegate {
 /// Settings › See each other's clips.
 struct TogetherScreen: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var nav: Nav
     @ObservedObject private var link = TogetherLink.shared
     @State private var email = ""
     @State private var asking = false
@@ -465,7 +545,8 @@ struct TogetherScreen: View {
                     VStack(alignment: .leading, spacing: Theme.gap) {
                         fact("person.2.fill", "You see each other's clips and can put them beside your own.")
                         fact("eye.fill", "Looking only: nobody can change the other's clips.")
-                        fact("wifi", "Videos travel on Wi-Fi, cut and made smaller.")
+                        fact("pencil.tip", "Your lines, words and notes on a clip go with it.")
+                        fact("wifi", "Videos are sent on Wi-Fi, cut, made smaller, without sound.")
                         fact("icloud.fill", "They use the iCloud storage of the one who invites.")
                     }
                 }
@@ -490,6 +571,17 @@ struct TogetherScreen: View {
                         if let t = link.lastSynced { fact("clock", "Last looked \(t.formatted(date: .omitted, time: .shortened)).") }
                     }
                 }
+                Card {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Who uses this \(Device.word)?").font(.subheadline.weight(.semibold))
+                        HStack(spacing: Theme.gap) {
+                            ForEach(store.all.livePersons.prefix(4)) { p in
+                                ChoiceButton(title: p.name, symbol: nil, chosen: nav.person(in: store.all)?.id == p.id, colour: Theme.people, id: "together-who-\(p.id)") { nav.personID = p.id }
+                            }
+                        }
+                        Text("New clips here are theirs.").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
                 if role == .owner, let url = link.shareURL ?? (Store.isDemo ? URL(string: "https://example.com") : nil) {
                     ShareLink(item: url, message: Text("Open this on your iPhone, with Form Check installed, and we see each other's clips.")) {
                         Label("Send the invitation", systemImage: "square.and.arrow.up")
@@ -498,8 +590,8 @@ struct TogetherScreen: View {
                 }
                 Button { link.sync() } label: { Label(link.busy ? "Syncing …" : "Sync now", systemImage: "arrow.triangle.2.circlepath") }
                     .buttonStyle(TintButtonStyle(colour: colour)).accessibilityIdentifier("together-sync")
-                Button { asking = true } label: { Label("Stop sharing", systemImage: "person.badge.minus") }
-                    .buttonStyle(TintButtonStyle(colour: Theme.storage)).accessibilityIdentifier("together-stop")
+                Button { asking = true } label: { Label(link.stopping ? "Stopping …" : "Stop sharing", systemImage: "person.badge.minus") }
+                    .disabled(link.stopping).buttonStyle(TintButtonStyle(colour: Theme.storage)).accessibilityIdentifier("together-stop")
                     .confirmationDialog("Stop sharing clips?", isPresented: $asking, titleVisibility: .visible) {
                         Button("Stop sharing", role: .destructive) { Task { await link.stop() } }
                         Button("Cancel", role: .cancel) {}
@@ -513,7 +605,9 @@ struct TogetherScreen: View {
     }
     private var sending: String {
         if link.waitsForWiFi { return "\(Words.clips(link.waiting)) of yours \(link.waiting == 1 ? "waits" : "wait") for Wi-Fi." }
-        return link.waiting > 0 ? "\(Words.clips(link.waiting)) of yours still to send." : "Yours of the last 3 months, and starred ones, are there."
+        if link.photosClosed { return "\(Words.clips(link.waiting)) of yours cannot be sent: Form Check may not look into Photos." }
+        if link.waiting > 0 { return "\(Words.clips(link.waiting)) of yours still to send." }
+        return link.elsewhere > 0 ? "\(Words.clips(link.elsewhere)) of yours \(link.elsewhere == 1 ? "has its video" : "have their videos") not on this device; another one of yours sends them." : "Yours of the last 3 months, and starred ones, are there."
     }
     private func fact(_ symbol: String, _ words: String) -> some View {
         HStack(spacing: 8) {

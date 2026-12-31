@@ -177,7 +177,7 @@ struct ClipScreen: View {
             PlayerTile(title: "Set \(sport.momentWord.lowercased())", symbol: clip.moment == nil ? "flag" : "flag.fill", colour: main, id: "clip-moment") {
                 player.pause()
                 let t = player.clock.time
-                store.updateClip(id) { $0.moment = t }
+                store.updateClip(id) { Swing.setMoment(&$0, to: t) }
             }
             if sport == .golf { stillsTile(main) }
             besideTile(main)

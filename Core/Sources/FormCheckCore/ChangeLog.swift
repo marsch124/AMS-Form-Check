@@ -14,11 +14,11 @@ public struct ChangeEntry: Sendable, Equatable, Identifiable {
 public enum ChangeLog {
     public static let entries: [ChangeEntry] = [
         ChangeEntry(version: "0.2", date: "31 Dec 2026", new: [
-            "10 in a row: Form Check films ten times by itself. After each take it saves, waits 10, 15, 20 or 30 seconds (Settings), counts down and films the next. You never touch the iPhone; Stop ends the row and keeps what is there.",
+            "10 in a row: Form Check films ten times by itself. After each take it saves, and 10, 15, 20 or 30 seconds later (Settings; the countdown is part of it) it films the next. You never touch the iPhone; Stop ends the row and keeps what is there.",
             "Golf swings are cut by themselves around the sound of the hit: 2.5 seconds before it, 1.7 after it, and the hit is set as the impact. The microphone is only used to find the hit; no sound is kept. When no hit is heard the clip stays whole and the page says so. You can switch it off in Settings.",
             "The outline of last time: a dashed line in the camera shows where the body stood at the start of your last clip, so the iPhone can stand in the same place again. It goes while filming, and you can hide it.",
             "4 stills: start, top, impact and finish of a golf swing, each beside the same moment of last time. Form Check finds them from the way of the hands; tap a picture and press Earlier or Later to move it.",
-            "See each other's clips (Settings): two people, each on their own iPhone, see each other's clips and can put them beside their own. One invites the other by Apple email. Looking only; videos travel on Wi-Fi, cut and made smaller, without sound. Clips from the other person say \"Shared\".",
+            "See each other's clips (Settings): two people, each on their own iPhone, see each other's clips and can put them beside their own. One invites the other by Apple email. Looking only; videos are sent on Wi-Fi, cut, made smaller and without sound; your lines, words and notes on a clip go with it. Clips from the other person say \"Shared\".",
             "Beside: Pick now also offers the other people's clips of the same movement.",
         ], changed: [
             "Film has three ways to start, with a symbol over each word: Countdown, 10 in a row, I press.",

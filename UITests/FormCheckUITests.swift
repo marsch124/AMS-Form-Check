@@ -25,12 +25,9 @@ final class FormCheckUITests: XCTestCase {
         XCTAssertTrue(any(app, "film-mode-row").waitForExistence(timeout: 60), "the film page")
         any(app, "film-mode-row").tap()
         any(app, "film-start").tap()
-        // Three takes without a touch, then Stop.
-        let third = NSPredicate(format: "label BEGINSWITH '3 of 10'")
-        expectation(for: third, evaluatedWith: any(app, "film-status"))
-        waitForExpectations(timeout: 60)
-        any(app, "film-stop").tap()
-        XCTAssertTrue(any(app, "film-row-done").waitForExistence(timeout: 30), "Stop ends the row and keeps the clips")
+        // Ten takes without a touch (a second lasts a tenth here), then the row ends by itself.
+        XCTAssertTrue(any(app, "film-row-done").waitForExistence(timeout: 110), "ten takes, one after the other")
+        XCTAssertTrue(any(app, "film-row-done").label.contains("10"), any(app, "film-row-done").label)
     }
     func testTheFourStillsStandBesideLastTime() {
         let app = start("-open", "stills")

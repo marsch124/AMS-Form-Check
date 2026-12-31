@@ -18,6 +18,15 @@ final class TogetherTests: XCTestCase {
         XCTAssertEqual(Together.toTakeBack(sent: ["new", "old", "gone", "elsewhere"], in: d, today: today), ["old", "gone"])
     }
 
+    func testADamagedRecordIsBroughtIntoLimits() {
+        var c = clip("a", days: 1)
+        c.seconds = 1e300; c.moment = -1e308; c.stills = [1, 2]
+        c.marks = [Mark(kind: .angle, points: [1e308, -1e308, 0.5, 0.5, 0, 1])]
+        let p = SharedClip(clip: c, person: nil, movement: nil).cleaned.clip
+        XCTAssertEqual(p.seconds, 600); XCTAssertEqual(p.moment, 0); XCTAssertTrue(p.stills.isEmpty)
+        XCTAssertEqual(p.marks[0].points, [2, -1, 0.5, 0.5, 0, 1])
+    }
+
     func testAPackedClipKeepsItsMomentsAndDropsTheOpinion() {
         var c = clip("a", days: 1)
         Swing.cut(&c, at: 5); c.stills = [3, 4.7, 6]; c.opinion = "secret"

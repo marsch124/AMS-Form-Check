@@ -2,7 +2,7 @@ import Foundation
 
 // "How it works" as data, so a test can check it (one short sentence per line, 2–5 lines a part).
 // The screens only draw it. The truth is the code: a line describes only what is on a screen in this version.
-// 0.2 has words and signs only; pictures of the real screens follow (they are paused for every app until 31 Dec 2026).
+// Each part has one picture of the real screen, "guide-<id>" in the app's assets (made by Tools/guide-pictures.sh).
 
 public enum Guide {
     public static let appVersion = "0.2"
@@ -81,7 +81,7 @@ public enum Guide {
             "In Settings, one person invites the other by their Apple email and sends the invitation.",
             "Your clips of the last 3 months, and starred ones, then show on the other iPhone.",
             "Shared clips are for looking and comparing; only the owner can change them.",
-            "Videos travel on Wi-Fi, cut and made smaller, without sound.",
+            "Videos are sent on Wi-Fi, cut, smaller and without sound; your lines and notes go with them.",
         ]),
         Part(id: "opinion", title: "Opinion", symbol: "text.bubble.fill", hex: Hex.opinion, lines: [
             "Opinion sends up to 8 still pictures of the clip to Claude and shows a short answer.",

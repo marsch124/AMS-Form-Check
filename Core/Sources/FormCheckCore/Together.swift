@@ -10,6 +10,24 @@ public struct SharedClip: Codable, Equatable, Sendable, Identifiable {
     public var id: String { clip.id }
     public init(clip: Clip, person: Person?, movement: Movement?) { self.clip = clip; self.person = person; self.movement = movement }
     /// When anything in it changed last: only something newer is sent again.
+    /// What came from the other iPhone, brought into sound limits: a damaged record must not stop this app.
+    public var cleaned: SharedClip {
+        func within(_ v: Double, _ low: Double, _ high: Double) -> Double { v.isFinite ? min(max(v, low), high) : low }
+        var out = self
+        let s = within(clip.seconds, 0, 600)
+        out.clip.seconds = s
+        out.clip.fps = within(clip.fps, 0, 1000)
+        out.clip.trimStart = within(clip.trimStart, 0, s); out.clip.trimEnd = within(clip.trimEnd, 0, s)
+        out.clip.moment = clip.moment.map { within($0, 0, s) }
+        out.clip.stills = clip.stills.count == 3 ? clip.stills.map { within($0, 0, s) } : []
+        out.clip.marks = clip.marks.prefix(60).map { m in
+            var m = m
+            m.points = m.points.prefix(4000).map { within($0, -1, 2) }
+            return m
+        }
+        out.clip.note = String(clip.note.prefix(2000)); out.clip.cue = String(clip.cue.prefix(200)); out.clip.detail = String(clip.detail.prefix(200))
+        return out
+    }
     public var changedAt: Date { max(clip.meta.modifiedAt, clip.marksAt, clip.cutAt) }
 }
 

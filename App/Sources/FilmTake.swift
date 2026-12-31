@@ -80,6 +80,11 @@ final class FilmTake: ObservableObject {
     @Published private(set) var row = 0
     /// Golf: the last take was cut around its hit (true), or no hit was heard (false); nil = it was not listened for.
     @Published private(set) var cutAtHit: Bool?
+    /// Of the takes of this row: cut around the hit, and whole because none was heard.
+    @Published private(set) var cuts = 0
+    @Published private(set) var wholes = 0
+    /// Golf swings should be cut at the hit, but Form Check may not use the microphone.
+    @Published private(set) var deaf = false
     /// The live picture stands upright.
     @Published private(set) var tall = true
     /// The pictures a second the camera really films with.
@@ -144,6 +149,8 @@ final class FilmTake: ObservableObject {
     func open(store: Store, movementID: String, personID: String) {
         self.store = store; self.movementID = movementID; self.personID = personID
         gone = false
+        // Clips on their way to the other person wait: the camera needs the whole device.
+        TogetherLink.shared.filming = true
         guard FilmTake.hasCamera else { camera = pretend ? .ready : .none; return }
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = true
@@ -159,7 +166,7 @@ final class FilmTake: ObservableObject {
             guard !gone else { return }
             guard allowed else { camera = .refused; return }
             let golf = store.all.movement(movementID)?.knownSport == .golf
-            if golf, FilmPrefs.cutsAtHit { listening = await AVCaptureDevice.requestAccess(for: .audio) } else { listening = false }
+            if golf, FilmPrefs.cutsAtHit { listening = await AVCaptureDevice.requestAccess(for: .audio); deaf = !listening } else { listening = false; deaf = false }
             guard !gone else { return }
             sounds.open(listening: listening) { [weak self] in
                 guard let self, !self.gone else { return }
@@ -174,6 +181,7 @@ final class FilmTake: ObservableObject {
     /// one that could not be saved waits in `FilmTakes` for the next visit.
     func leave() {
         gone = true
+        TogetherLink.shared.filming = false
         clock?.cancel(); guardian?.cancel()
         #if os(iOS)
         if FilmTake.hasCamera {
@@ -208,7 +216,7 @@ final class FilmTake: ObservableObject {
         guard canStart else { return }
         trouble = nil; leftOne = false
         stopSoon = false; lastOfRow = false; cutAtHit = nil
-        row = 0
+        row = 0; cuts = 0; wholes = 0
         if way == .press { begin(); return }
         countDown()
     }
@@ -382,7 +390,7 @@ final class FilmTake: ObservableObject {
                         }
                     }
                     var clip = Clip(personID: of.personID, movementID: of.movementID, cloudID: s.cloudID, takenAt: of.filmedAt, seconds: s.seconds, fps: s.fps)
-                    if let hit = of.hit { Swing.cut(&clip, at: hit) }
+                    if let hit = of.hit { cutAtHit = Swing.cut(&clip, at: hit) }
                     entry = clip
                     dropFile()
                 } catch {
@@ -403,6 +411,7 @@ final class FilmTake: ObservableObject {
         // In a row the next one follows by itself, as long as he has not stopped it and the page is open.
         guard way == .row, !leftOne else { phase = .saved(clip.id); return }
         row += 1
+        if cutAtHit == true { cuts += 1 } else if cutAtHit == false { wholes += 1 }
         if gone || lastOfRow || row >= FilmTake.rowLength || !(camera == .ready || pretend) { phase = .rowDone(row) } else { rest() }
     }
     private func savePretend() {

@@ -1,0 +1,5 @@
+0.2 on the Mac (it does not film).
+
+1. On a golf clip, press "4 stills". Are Start, Top, Impact and Finish right? Click one and press Earlier or Later to move it.
+2. Beside, Pick: other people's clips of the same movement are there too.
+3. Settings, "See each other's clips": once two people are linked, the other person's clips show here as well.

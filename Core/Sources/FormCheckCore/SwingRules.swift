@@ -33,12 +33,15 @@ public struct HitFinder: Sendable {
     /// The hit, in seconds after `start` (the same clock as `add`); nil when nothing sounded like one.
     /// A hit is sudden (far louder than the moment before), and gone again at once. Of several, the loudest: his own
     /// ball is nearest to the iPhone.
-    public func hit(from start: Double) -> Double? {
+    /// `length` is the film's: its last 0.3 s are left out, where a finger presses Stop on the iPhone itself.
+    public func hit(from start: Double, length: Double = .infinity) -> Double? {
         guard let origin else { return nil }
         let first = max(Int((start + Self.quiet - origin) / Self.step), 60)
         guard levels.count > first + 30 else { return nil }
+        let end = length.isFinite && length > 0 ? min(levels.count - 28, Int(max(0, start + min(length, 200) - 0.3 - origin) / Self.step)) : levels.count - 28
+        guard end > first else { return nil }
         var best: (at: Int, level: Float)?
-        for i in first..<(levels.count - 28) {
+        for i in first..<end {
             let l = levels[i]
             guard l > 0.02, l > (best?.level ?? 0), l >= levels[i - 1], l >= levels[i + 1] else { continue }
             // The usual loudness of the 0.28 s that ended 20 ms ago.
@@ -60,11 +63,19 @@ public enum Swing {
     /// What stays of a take: the swing up to the hit, and the follow-through.
     public static let before = 2.5, after = 1.7
     /// Puts the cut and the key moment of a clip around the hit. A hit outside the video changes nothing.
-    public static func cut(_ clip: inout Clip, at hit: Double) {
-        guard hit > 0, hit < clip.seconds else { return }
+    /// Says whether it was cut.
+    @discardableResult public static func cut(_ clip: inout Clip, at hit: Double) -> Bool {
+        guard hit > 0, hit < clip.seconds else { return false }
         clip.moment = hit
         clip.trimStart = max(0, hit - before)
         clip.trimEnd = hit + after < clip.seconds - 0.05 ? hit + after : 0
+        return true
+    }
+    /// Sets the key moment. Stills he had moved belong to the old one: after more than a small correction they are
+    /// looked for again.
+    public static func setMoment(_ clip: inout Clip, to t: Double) {
+        if clip.moment.map({ abs($0 - t) > 0.1 }) ?? true { clip.stills = [] }
+        clip.moment = t
     }
 
     /// The four stills of a swing.

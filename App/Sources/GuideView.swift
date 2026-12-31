@@ -2,13 +2,13 @@ import SwiftUI
 import FormCheckCore
 
 /// "How it works": one card per part with a few one-sentence lines, then "Signs in this app".
-/// The words are in FormCheckCore's `Guide`. (Pictures of the real screens follow in a later version.)
+/// The words are in FormCheckCore's `Guide`; the pictures are made by Tools/guide-pictures.sh (day and night).
 struct GuideView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Page {
-            Text("The app in a minute: each part in a few short lines.")
+            Text("The app in a minute. Tap a picture to see it bigger.")
                 .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 4)
                 .accessibilityIdentifier("guide-screen")
             ForEach(Guide.parts) { part in
@@ -18,9 +18,11 @@ struct GuideView: View {
                         IconBadge(symbol: part.symbol, colour: colour, size: 36)
                         PartHeading(text: part.title, colour: colour)
                     }
-                    ForEach(Array(part.lines.enumerated()), id: \.offset) { _, line in
+                    GuidePicture(part: part, colour: colour)
+                    ForEach(Array(part.lines.enumerated()), id: \.offset) { i, line in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Circle().fill(Theme.ink(colour, scheme)).frame(width: 5, height: 5).offset(y: -2).accessibilityHidden(true)
+                            if GuidePicture.marks(part.id).contains(where: { $0.n == i + 1 }) { GuideNumber(n: i + 1, colour: colour) }
+                            else { Circle().fill(Theme.ink(colour, scheme)).frame(width: 5, height: 5).offset(y: -2).frame(width: 20).accessibilityHidden(true) }
                             Text(line).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -53,6 +55,56 @@ struct GuideView: View {
         }
         .navigationTitle("How it works")
         .inlineTitle()
+    }
+}
+
+/// A numbered circle: on the picture, and in front of the line it belongs to.
+struct GuideNumber: View {
+    var n: Int
+    var colour: Color
+    var body: some View {
+        Text("\(n)").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+            .frame(width: 20, height: 20).background(colour, in: Circle()).overlay { Circle().strokeBorder(.white, lineWidth: 1.5) }
+            .accessibilityHidden(true)
+    }
+}
+
+/// One picture of the real screen with invented clips, and where its numbers sit (as a share of its size).
+struct GuidePicture: View {
+    var part: Guide.Part
+    var colour: Color
+    @State private var big = false
+    struct Mark { var n: Int; var x: Double; var y: Double }
+
+    static func marks(_ id: String) -> [Mark] {
+        switch id {
+        default: return []
+        }
+    }
+    private var name: String { "guide-" + part.id }
+
+    var body: some View {
+        Button { big = true } label: { picture.frame(maxHeight: 300) }
+            .buttonStyle(.plain).frame(maxWidth: .infinity)
+            .accessibilityLabel("Picture: \(part.title)").accessibilityHint("Shows it bigger").accessibilityIdentifier("guide-picture-\(part.id)")
+            .sheet(isPresented: $big) {
+                VStack(spacing: Theme.gap) {
+                    HStack { Text(part.title).font(.headline); Spacer(); Button("Done") { big = false }.keyboardShortcut(.cancelAction).fontWeight(.semibold) }
+                    picture.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .padding(12).background(Theme.page)
+                #if os(macOS)
+                .frame(width: 560, height: 720)
+                #endif
+            }
+    }
+    private var picture: some View {
+        Image(name).resizable().scaledToFit()
+            .overlay { GeometryReader { g in
+                ForEach(Self.marks(part.id), id: \.n) { m in GuideNumber(n: m.n, colour: colour).position(x: g.size.width * m.x, y: g.size.height * m.y) }
+            } }
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.secondary.opacity(0.35), lineWidth: 1) }
     }
 }
 

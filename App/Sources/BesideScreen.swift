@@ -207,7 +207,7 @@ struct BesideScreen: View {
         momentSave?.cancel()
         // The other person's clip is only shifted here on this page, never changed.
         guard let new = pair.unsavedMoment, store.all.clip(new.id)?.isGuest != true else { return }
-        if store.updateClip(new.id, { $0.moment = new.moment }) { pair.momentSaved() }
+        if store.updateClip(new.id, { Swing.setMoment(&$0, to: new.moment) }) { pair.momentSaved() }
     }
 
     // MARK: Which clip beside it

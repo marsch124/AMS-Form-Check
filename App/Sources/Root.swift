@@ -126,16 +126,12 @@ struct RootView: View {
         }
     }
 
-    /// An invitation was opened: take it, show what came of it, and show the clips of whoever uses this device
-    /// (the one who is invited is the second name on the list, unless they already picked somebody).
+    /// An invitation was opened: take it and show what came of it.
     private func join() {
         guard let invitation = Invitations.take() else { return }
         nav.sheet = nil
         nav.path = [.settings, .together]
-        Task {
-            await link.accept(invitation)
-            if link.role == .member, UserDefaults.standard.string(forKey: "personID") == nil, let second = store.all.livePersons.dropFirst().first { nav.personID = second.id }
-        }
+        Task { await link.accept(invitation) }
     }
 
     /// A clip filmed before Photos had given its video an iCloud name holds a name only this device knows.

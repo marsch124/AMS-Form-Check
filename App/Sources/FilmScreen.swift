@@ -174,6 +174,7 @@ struct FilmScreen: View {
                     Text("\(Words.clips(n)) saved").font(.headline)
                 }
                 .accessibilityElement(children: .combine).accessibilityIdentifier("film-row-done")
+                if let rowHits { line(rowHits) }
                 HStack(spacing: Theme.gap) {
                     Button { take.another() } label: { Label("Film more", systemImage: "video.fill") }
                         .buttonStyle(MainButtonStyle(colour: colour)).accessibilityIdentifier("film-row-more")
@@ -255,7 +256,12 @@ struct FilmScreen: View {
         return "Stop ends the film here and keeps it."
     }
     private var savedWords: String {
-        switch take.cutAtHit { case true?: "Saved, cut around the hit"; case false?: "Saved whole: no hit was heard"; case nil: "Saved" }
+        switch take.cutAtHit { case true?: "Saved, cut around the hit"; case false?: "Saved whole: no hit was heard"; case nil: take.deaf ? "Saved whole: the microphone is off" : "Saved" }
+    }
+    private var rowHits: String? {
+        if take.deaf { return "All whole: Form Check may not use the microphone, so it cannot hear the hit." }
+        guard take.cuts + take.wholes > 0 else { return nil }
+        return "\(take.cuts) cut around the hit" + (take.wholes > 0 ? ", \(take.wholes) whole because no hit was heard." : ".")
     }
     private func line(_ text: String) -> some View {
         Text(text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
