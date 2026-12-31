@@ -2,10 +2,10 @@ import Foundation
 
 // "How it works" as data, so a test can check it (one short sentence per line, 2–5 lines a part).
 // The screens only draw it. The truth is the code: a line describes only what is on a screen in this version.
-// 0.1 has words and signs only; pictures of the real screens follow (they are paused for every app until 31 Dec 2026).
+// 0.2 has words and signs only; pictures of the real screens follow (they are paused for every app until 31 Dec 2026).
 
 public enum Guide {
-    public static let appVersion = "0.1"
+    public static let appVersion = "0.2"
 
     /// One mark or colour with its meaning in a few plain words.
     public struct Sign: Sendable, Equatable, Identifiable {
@@ -34,6 +34,7 @@ public enum Guide {
         public static let marks = "C2337F"
         public static let figure = "6B7A12"
         public static let opinion = "8A3FA0"
+        public static let together = "80552F"
         public static let storage = "5B6B7F"
         /// Alarms only.
         public static let alarm = "D92D20"
@@ -48,14 +49,16 @@ public enum Guide {
         ]),
         Part(id: "film", title: "Film and bring in", symbol: "video.fill", hex: Sport.golf.hex, lines: [
             "On iPhone and iPad, Film counts down, films in slow motion and stops by itself.",
-            "\"I press\" lets the person holding the iPhone start and stop.",
-            "Each clip is saved in Photos; Form Check only remembers which video it is.",
+            "\"10 in a row\" films ten times by itself; you never touch the iPhone.",
+            "Stand inside the dashed outline of last time, and the iPhone stands where it stood then.",
+            "A golf swing is cut around the sound of the hit; no sound is kept.",
             "\"Bring in\" takes videos from Photos, or a file from another camera.",
         ]),
         Part(id: "clip", title: "One clip", symbol: "play.rectangle.fill", hex: Sport.swim.hex, lines: [
             "Play at an eighth, a quarter, half or full speed, or step one picture at a time.",
             "Cut sets where the clip starts and ends; the video in Photos is never changed.",
             "Set the key moment, such as impact, so clips can be lined up.",
+            "4 stills shows start, top, impact and finish of a golf swing, each beside last time.",
             "Details holds the star, what you were working on, and a note.",
         ]),
         Part(id: "marks", title: "Lines", symbol: "pencil.tip", hex: Hex.marks, lines: [
@@ -73,6 +76,12 @@ public enum Guide {
             "Switch between Side by side and On top.",
             "Both clips run on one clock and meet at the key moment.",
             "Earlier and Later shift the other clip one picture at a time.",
+        ]),
+        Part(id: "together", title: "See each other's clips", symbol: "person.2.fill", hex: Hex.together, lines: [
+            "In Settings, one person invites the other by their Apple email and sends the invitation.",
+            "Your clips of the last 3 months, and starred ones, then show on the other iPhone.",
+            "Shared clips are for looking and comparing; only the owner can change them.",
+            "Videos travel on Wi-Fi, cut and made smaller, without sound.",
         ]),
         Part(id: "opinion", title: "Opinion", symbol: "text.bubble.fill", hex: Hex.opinion, lines: [
             "Opinion sends up to 8 still pictures of the clip to Claude and shows a short answer.",
@@ -101,6 +110,10 @@ public enum Guide {
         Sign(id: "hide", symbol: "eye.slash", hex: Hex.marks, name: "Eye with a line", meaning: "The lines are hidden, not removed."),
         Sign(id: "figure", symbol: "figure.stand", hex: Hex.figure, name: "Olive figure", meaning: "The stick figure is drawn over the body."),
         Sign(id: "beside", symbol: "rectangle.split.2x1", hex: Sport.run.hex, name: "Two boxes", meaning: "Two clips beside each other."),
+        Sign(id: "row", symbol: "repeat", hex: Sport.golf.hex, name: "Two turning arrows", meaning: "Films ten times in a row."),
+        Sign(id: "outline", symbol: "person.and.background.dotted", hex: Sport.golf.hex, name: "Dashed person", meaning: "The outline of last time in the camera."),
+        Sign(id: "stills", symbol: "square.grid.2x2", hex: Sport.golf.hex, name: "Four boxes", meaning: "The four stills of a golf swing."),
+        Sign(id: "shared", symbol: "person.2.fill", hex: Hex.together, name: "Two brown people", meaning: "Clips two people share; \"Shared\" on a clip means it is the other person's."),
         Sign(id: "opinion", symbol: "text.bubble.fill", hex: Hex.opinion, name: "Plum speech bubble", meaning: "An opinion from Claude; sends pictures only when pressed."),
         Sign(id: "old", symbol: "clock.arrow.circlepath", hex: Hex.storage, name: "Clock with an arrow", meaning: "Clips older than 3 months without a star."),
         Sign(id: "cloud", symbol: "icloud.fill", hex: Hex.storage, name: "Grey cloud", meaning: "A line about iCloud and saving."),

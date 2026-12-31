@@ -103,7 +103,7 @@ public enum Keep {
     public static func offered(in data: FormCheckData, today: Date = Date(), calendar: Calendar = .current) -> [Clip] {
         guard let limit = calendar.date(byAdding: .month, value: -months, to: today) else { return [] }
         return data.liveClips.filter { c in
-            !c.star && !c.isModel && max(c.takenAt, c.meta.createdAt) < limit && (c.keepUntil.map { $0 <= today } ?? true)
+            !c.isGuest && !c.star && !c.isModel && max(c.takenAt, c.meta.createdAt) < limit && (c.keepUntil.map { $0 <= today } ?? true)
         }.sorted { ($0.takenAt, $0.id) < ($1.takenAt, $1.id) }
     }
     /// "Keep" was answered today: ask again in three months.

@@ -1,6 +1,7 @@
 #if os(iOS)
 import SwiftUI
 import AVFoundation
+import FormCheckCore
 
 /// The camera itself. Everything that touches the session runs on `queue`, never on the main thread; what happened
 /// comes back through `tell` on the main thread.
@@ -12,8 +13,11 @@ final class FilmCamera: NSObject, @unchecked Sendable {
         /// Something else (a call, another app beside this one) has the camera just now.
         case paused
         case began
+        /// The picture stands upright (true) or lies on its side.
+        case turned(Bool)
         /// The file is whole when `error` is nil.
-        case ended(URL, String?)
+        /// The number is where a hit was heard, in seconds from the start of the film.
+        case ended(URL, String?, Double?)
     }
     let session = AVCaptureSession()
     /// Set and called on the main thread only.
@@ -21,6 +25,7 @@ final class FilmCamera: NSObject, @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "com.schabbauer.AMSFormCheck.camera", qos: .userInitiated)
     private let output = AVCaptureMovieFileOutput()
+    private let ear = FilmEar()
     private var device: AVCaptureDevice?
     private var rate = 0
     private var wanted = false
@@ -35,7 +40,8 @@ final class FilmCamera: NSObject, @unchecked Sendable {
 
     // MARK: Opening and closing
 
-    func open(front: Bool, rate target: Int) {
+    /// `listening`: the microphone is used to hear the hit. No sound is ever put into the film.
+    func open(front: Bool, rate target: Int, listening: Bool) {
         queue.async { [self] in
             wanted = true
             watch()
@@ -43,7 +49,7 @@ final class FilmCamera: NSObject, @unchecked Sendable {
                 say(.problem(front ? "This device has no front camera." : "This device has no camera on the back.")); return
             }
             do {
-                try setUp(found, target)
+                try setUp(found, target, listening)
             } catch {
                 say(.problem("The camera could not be opened: \(error.localizedDescription)")); return
             }
@@ -54,11 +60,11 @@ final class FilmCamera: NSObject, @unchecked Sendable {
         }
     }
 
-    private func setUp(_ found: AVCaptureDevice, _ target: Int) throws {
+    private func setUp(_ found: AVCaptureDevice, _ target: Int, _ listening: Bool) throws {
         let input = try AVCaptureDeviceInput(device: found)
         session.beginConfiguration()
         defer { session.commitConfiguration() }
-        // No sound is filmed, so the camera must not change the sound settings the tones need.
+        // The sound settings are made in FilmSounds, for the tones and the microphone together.
         session.automaticallyConfiguresApplicationAudioSession = false
         for old in session.inputs { session.removeInput(old) }
         guard session.canAddInput(input) else { throw NSError(domain: "FormCheck", code: 1, userInfo: [NSLocalizedDescriptionKey: "it is in use"]) }
@@ -70,6 +76,12 @@ final class FilmCamera: NSObject, @unchecked Sendable {
         }
         // iOS 26 may start an output late to show the picture sooner; the first take would then wait for it.
         if output.isDeferredStartSupported, output.isDeferredStartEnabled { output.isDeferredStartEnabled = false }
+        // Without the microphone the film is made all the same, only the hit is not found.
+        if listening, let mic = AVCaptureDevice.default(for: .audio), let sound = try? AVCaptureDeviceInput(device: mic), session.canAddInput(sound) {
+            session.addInput(sound)
+            if !session.outputs.contains(ear.output), session.canAddOutput(ear.output) { session.addOutput(ear.output) }
+        }
+        output.connection(with: .audio)?.isEnabled = false
         // The chosen format decides, not a preset.
         if session.canSetSessionPreset(.inputPriority) { session.sessionPreset = .inputPriority }
         try found.lockForConfiguration()
@@ -152,6 +164,7 @@ final class FilmCamera: NSObject, @unchecked Sendable {
         }
     }
     @MainActor private func turn(_ layer: AVCaptureVideoPreviewLayer, _ angle: CGFloat) {
+        tell?(.turned(Int(angle.rounded()) % 180 == 90))
         if let wire = layer.connection, wire.isVideoRotationAngleSupported(angle) { wire.videoRotationAngle = angle }
     }
 
@@ -165,6 +178,7 @@ final class FilmCamera: NSObject, @unchecked Sendable {
                 say(.problem("The camera is not ready. Close this page and open it again.")); return
             }
             if let angle, wire.isVideoRotationAngleSupported(angle) { wire.videoRotationAngle = angle }
+            ear.begin()
             output.maxRecordedDuration = CMTime(seconds: seconds, preferredTimescale: 600)
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("Form Check \(UUID().uuidString.prefix(8)).mov")
             output.startRecording(to: url, recordingDelegate: self)
@@ -185,14 +199,59 @@ final class FilmCamera: NSObject, @unchecked Sendable {
 }
 
 extension FilmCamera: AVCaptureFileOutputRecordingDelegate {
-    func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL, from connections: [AVCaptureConnection]) { say(.began) }
+    func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL, startPTS: CMTime, from connections: [AVCaptureConnection]) {
+        ear.filmBegan(at: startPTS.seconds)
+        say(.began)
+    }
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo url: URL, from connections: [AVCaptureConnection], error: Error?) {
-        guard let error else { say(.ended(FilmTakes.keep(url), nil)); return }
+        let hit = ear.end()
+        guard let error else { say(.ended(FilmTakes.keep(url), nil, hit)); return }
         let e = error as NSError
         // Stopping at the set length, or by a call, comes as an "error" although the file is whole.
-        if e.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool == true { say(.ended(FilmTakes.keep(url), nil)); return }
+        if e.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool == true { say(.ended(FilmTakes.keep(url), nil, hit)); return }
         say(.ended(url, e.domain == AVFoundationErrorDomain && e.code == AVError.diskFull.rawValue
-                   ? "The storage is full. Free some, then film again." : "The film was broken off: \(e.localizedDescription)"))
+                   ? "The storage is full. Free some, then film again." : "The film was broken off: \(e.localizedDescription)", nil))
+    }
+}
+
+/// Hears the hit while filming. Only how loud it was is noted, 200 times a second, and forgotten with the next take;
+/// no sound is kept anywhere.
+private final class FilmEar: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
+    let output = AVCaptureAudioDataOutput()
+    private let queue = DispatchQueue(label: "com.schabbauer.AMSFormCheck.ear", qos: .userInitiated)
+    private var finder: HitFinder?
+    private var start: Double?
+    override init() { super.init(); output.setSampleBufferDelegate(self, queue: queue) }
+
+    func begin() { queue.sync { finder = HitFinder(); start = nil } }
+    func filmBegan(at time: Double) { queue.sync { start = time.isFinite ? time : nil } }
+    /// Where the hit was, in seconds of the film; nil when none was heard.
+    func end() -> Double? {
+        queue.sync {
+            defer { finder = nil; start = nil }
+            guard let start else { return nil }
+            return finder?.hit(from: start)
+        }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput b: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard finder != nil, let format = CMSampleBufferGetFormatDescription(b), let about = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee else { return }
+        let time = CMSampleBufferGetPresentationTimeStamp(b).seconds
+        let count = CMSampleBufferGetNumSamples(b)
+        guard count > 0, let block = CMSampleBufferGetDataBuffer(b) else { return }
+        var length = 0, raw: UnsafeMutablePointer<CChar>?
+        guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: &length, totalLengthOut: nil, dataPointerOut: &raw) == noErr, let raw else { return }
+        // The first channel is enough. Channels lie one after the other, or by turns.
+        let apart = about.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0 ? 1 : max(1, Int(about.mChannelsPerFrame))
+        var samples = [Float](repeating: 0, count: count)
+        let isFloat = about.mFormatFlags & kAudioFormatFlagIsFloat != 0
+        guard about.mBitsPerChannel == (isFloat ? 32 : 16) else { return }
+        let width = isFloat ? 4 : 2
+        for i in 0..<count where (i * apart + 1) * width <= length {
+            let at = UnsafeRawPointer(raw) + i * apart * width
+            samples[i] = isFloat ? at.loadUnaligned(as: Float.self) : Float(at.loadUnaligned(as: Int16.self)) / 32_768
+        }
+        samples.withUnsafeBufferPointer { finder?.add($0, rate: about.mSampleRate, at: time) }
     }
 }
 

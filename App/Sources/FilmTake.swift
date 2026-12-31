@@ -8,7 +8,9 @@ enum FilmTakes {
     /// What the take is of; kept beside it as a small file.
     struct Slip: Codable, Equatable { var personID: String; var movementID: String; var filmedAt: Date
         /// Photos has the video already, under this name; only the entry in Form Check is missing.
-        var inPhotos: String? = nil }
+        var inPhotos: String? = nil
+        /// Where the hit was heard, in seconds of the film.
+        var hit: Double? = nil }
     struct Left: Equatable { var url: URL; var slip: Slip? }
 
     private static var folder: URL {
@@ -45,7 +47,9 @@ enum FilmTakes {
 /// One visit to the Film page: the camera, the countdown, the take, and saving it.
 @MainActor
 final class FilmTake: ObservableObject {
-    enum Way { case countdown, press }
+    enum Way { case countdown, row, press }
+    /// "10 in a row"
+    static let rowLength = 10
     enum Camera: Equatable {
         case starting, ready, paused, refused, problem(String)
         /// A Mac, the simulator, or a test: no camera is touched.
@@ -60,6 +64,10 @@ final class FilmTake: ObservableObject {
         /// Seconds left (countdown) or seconds so far (I press).
         case filming(Int)
         case finishing, saving
+        /// Between two of ten in a row: seconds until the next one is filmed.
+        case resting(Int)
+        /// Ten in a row has ended, with so many saved.
+        case rowDone(Int)
         case saved(String)
         /// The take is still here and can be saved once more.
         case unsaved(String)
@@ -68,6 +76,12 @@ final class FilmTake: ObservableObject {
     @Published private(set) var camera: Camera = .starting
     @Published var way: Way = .countdown
     @Published private(set) var front = false
+    /// How many of ten in a row are saved.
+    @Published private(set) var row = 0
+    /// Golf: the last take was cut around its hit (true), or no hit was heard (false); nil = it was not listened for.
+    @Published private(set) var cutAtHit: Bool?
+    /// The live picture stands upright.
+    @Published private(set) var tall = true
     /// The pictures a second the camera really films with.
     @Published private(set) var rate = 0
     /// Photos has not answered for a while: the page may be closed, saving goes on.
@@ -98,6 +112,11 @@ final class FilmTake: ObservableObject {
     private var clock: Task<Void, Never>?
     private var guardian: Task<Void, Never>?
     private var gone = false
+    private var listening = false
+    /// Stop was pressed in a row: the take in hand is kept, then the row ends.
+    private var lastOfRow = false
+    /// One second; in the screen tests a tenth, so ten takes do not last for minutes.
+    private static let second: UInt64 = Store.isUITesting ? 100_000_000 : 1_000_000_000
     /// Stop was pressed before the camera had begun.
     private var stopSoon = false
     private var file: URL?
@@ -114,8 +133,10 @@ final class FilmTake: ObservableObject {
     private func letSleep() { hold?.end(); hold = nil }
     /// The video is in Photos already, only Form Check's own entry is missing.
     private var entry: Clip?
+    /// The take in hand is an old one that was offered again: no row goes on after it.
+    private var leftOne = false
 
-    var busy: Bool { switch phase { case .idle, .saved, .unsaved: false; default: true } }
+    var busy: Bool { switch phase { case .idle, .saved, .unsaved, .rowDone: false; default: true } }
     var canStart: Bool { phase == .idle && (camera == .ready || pretend) }
 
     // MARK: Opening and leaving
@@ -128,7 +149,7 @@ final class FilmTake: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = true
         eye.tell = { [weak self] event in
             if let self { self.heard(event) }
-            else if case .ended(let url, _) = event { FilmTakes.remove(url) }
+            else if case .ended(let url, _, _) = event { FilmTakes.remove(url) }
         }
         FilmCamera.sweep()
         if !busy { left = FilmTakes.left().filter { $0.url != file && $0.url != FilmTake.onItsWay } }
@@ -137,8 +158,13 @@ final class FilmTake: ObservableObject {
                 ? await AVCaptureDevice.requestAccess(for: .video) : AVCaptureDevice.authorizationStatus(for: .video) == .authorized
             guard !gone else { return }
             guard allowed else { camera = .refused; return }
-            sounds.open()
-            eye.open(front: front, rate: FilmPrefs.fps)
+            let golf = store.all.movement(movementID)?.knownSport == .golf
+            if golf, FilmPrefs.cutsAtHit { listening = await AVCaptureDevice.requestAccess(for: .audio) } else { listening = false }
+            guard !gone else { return }
+            sounds.open(listening: listening) { [weak self] in
+                guard let self, !self.gone else { return }
+                self.eye.open(front: self.front, rate: FilmPrefs.fps, listening: self.listening)
+            }
             // Asked now, not after the first take: he may be standing five metres away then.
             await Library.shared.askAccess()
         }
@@ -166,12 +192,12 @@ final class FilmTake: ObservableObject {
         camera = .starting
         trouble = nil
         #if os(iOS)
-        eye.open(front: front, rate: FilmPrefs.fps)
+        eye.open(front: front, rate: FilmPrefs.fps, listening: listening)
         #endif
     }
     /// Another app came to the front: a countdown must not run on unseen.
     func wentAway() {
-        if case .counting = phase { clock?.cancel(); phase = .idle }
+        if waits { clock?.cancel(); phase = afterRow }
         // iOS ends the film now; it still has to be handed over and saved.
         if case .filming = phase, !pretend { keepAwake() }
     }
@@ -180,19 +206,43 @@ final class FilmTake: ObservableObject {
 
     func start() {
         guard canStart else { return }
-        trouble = nil
-        stopSoon = false
+        trouble = nil; leftOne = false
+        stopSoon = false; lastOfRow = false; cutAtHit = nil
+        row = 0
         if way == .press { begin(); return }
+        countDown()
+    }
+    private func countDown() {
         let from = FilmPrefs.countdown
         phase = .counting(from)
         sounds.play(.beep)
         clock = Task {
             for left in stride(from: from - 1, through: 0, by: -1) {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                try? await Task.sleep(nanoseconds: FilmTake.second)
                 if Task.isCancelled { return }
                 if left > 0 { phase = .counting(left); sounds.play(.beep) }
             }
             begin()
+        }
+    }
+
+    /// He stands away from the iPhone and nothing is being filmed.
+    private var waits: Bool { switch phase { case .counting, .resting: true; default: false } }
+    /// Where the page goes when a take or a row ends without a clip of its own to show.
+    private var afterRow: Phase { way == .row && row > 0 ? .rowDone(row) : .idle }
+
+    /// The next one of ten: a while to walk up and take a ball, then the countdown.
+    private func rest() {
+        let wait = FilmPrefs.rest - FilmPrefs.countdown
+        guard wait > 0 else { countDown(); return }
+        phase = .resting(FilmPrefs.rest)
+        clock = Task {
+            for i in 1...wait {
+                try? await Task.sleep(nanoseconds: FilmTake.second)
+                if Task.isCancelled { return }
+                if i < wait { phase = .resting(FilmPrefs.rest - i) }
+            }
+            countDown()
         }
     }
 
@@ -202,7 +252,7 @@ final class FilmTake: ObservableObject {
         filmedAt = Date()
         if pretend { began(); return }
         #if os(iOS)
-        eye.film(seconds: Double(way == .countdown ? FilmPrefs.seconds : FilmTake.longest))
+        eye.film(seconds: Double(way == .press ? FilmTake.longest : FilmPrefs.seconds))
         watch(5, "The camera did not begin to film.")
         #endif
     }
@@ -213,11 +263,11 @@ final class FilmTake: ObservableObject {
         sounds.play(.start)
         filmedAt = Date()
         if stopSoon { finish(); return }
-        let whole = way == .countdown ? FilmPrefs.seconds : FilmTake.longest, down = way == .countdown
+        let whole = way == .press ? FilmTake.longest : FilmPrefs.seconds, down = way != .press
         phase = .filming(down ? whole : 0)
         clock = Task {
             for i in 1...whole {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                try? await Task.sleep(nanoseconds: FilmTake.second)
                 if Task.isCancelled { return }
                 if i < whole { phase = .filming(down ? whole - i : i) }
             }
@@ -226,12 +276,13 @@ final class FilmTake: ObservableObject {
         }
     }
 
-    /// Stop: in the countdown back to the start, while filming the take ends here and is kept.
+    /// Stop: in the countdown back to the start, while filming the take ends here and is kept. A row ends with it.
     func stop() {
         switch phase {
-        case .counting: clock?.cancel(); phase = .idle
-        case .starting: stopSoon = true
-        case .filming: finish()
+        case .counting, .resting: clock?.cancel(); phase = afterRow
+        case .starting: stopSoon = true; lastOfRow = true
+        case .filming: lastOfRow = true; finish()
+        case .finishing, .saving: lastOfRow = true
         default: break
         }
     }
@@ -255,13 +306,13 @@ final class FilmTake: ObservableObject {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             if Task.isCancelled || gone { return }
             clock?.cancel()
-            phase = .idle
+            phase = afterRow
             letSleep()
             trouble = words + " Try once more."
             #if os(iOS)
             camera = .starting
             eye.stop()
-            eye.open(front: front, rate: FilmPrefs.fps)
+            eye.open(front: front, rate: FilmPrefs.fps, listening: listening)
             #endif
         }
     }
@@ -272,13 +323,14 @@ final class FilmTake: ObservableObject {
         case .ready(let r): rate = r; camera = .ready
         case .paused:
             camera = .paused
-            if case .counting = phase { clock?.cancel(); phase = .idle }
+            if waits { clock?.cancel(); phase = afterRow }
+        case .turned(let upright): tall = upright
         case .problem(let words):
             camera = .problem(words)
             guardian?.cancel(); clock?.cancel()
-            if busy, phase != .saving { phase = .idle; letSleep() }
+            if busy, phase != .saving { phase = afterRow; letSleep() }
         case .began: began()
-        case .ended(let url, let error):
+        case .ended(let url, let error, let hit):
             guardian?.cancel(); clock?.cancel()
             let wanted = owed
             owed = false
@@ -288,11 +340,12 @@ final class FilmTake: ObservableObject {
             guard wanted || (!gone && expected) else { FilmTakes.remove(url); letSleep(); return }
             if let error {
                 FilmTakes.remove(url)
-                if expected { phase = .idle; trouble = error }
+                if expected { phase = afterRow; trouble = error }
                 letSleep()
                 return
             }
-            let new = FilmTakes.Slip(personID: personID, movementID: movementID, filmedAt: filmedAt)
+            let new = FilmTakes.Slip(personID: personID, movementID: movementID, filmedAt: filmedAt, hit: hit)
+            cutAtHit = listening ? hit != nil : nil
             FilmTakes.write(new, for: url)
             // Handed over after the page had given up on it: it is offered, not lost.
             guard expected else { left = FilmTakes.left(); letSleep(); return }
@@ -328,7 +381,9 @@ final class FilmTake: ObservableObject {
                             FilmTakes.write(noted, for: file)
                         }
                     }
-                    entry = Clip(personID: of.personID, movementID: of.movementID, cloudID: s.cloudID, takenAt: of.filmedAt, seconds: s.seconds, fps: s.fps)
+                    var clip = Clip(personID: of.personID, movementID: of.movementID, cloudID: s.cloudID, takenAt: of.filmedAt, seconds: s.seconds, fps: s.fps)
+                    if let hit = of.hit { Swing.cut(&clip, at: hit) }
+                    entry = clip
                     dropFile()
                 } catch {
                     phase = .unsaved("This take is not saved yet. \(Library.shared.words(for: error)) It is kept: if you close this page, Film offers it again next time.")
@@ -345,12 +400,16 @@ final class FilmTake: ObservableObject {
             return
         }
         entry = nil
-        phase = .saved(clip.id)
+        // In a row the next one follows by itself, as long as he has not stopped it and the page is open.
+        guard way == .row, !leftOne else { phase = .saved(clip.id); return }
+        row += 1
+        if gone || lastOfRow || row >= FilmTake.rowLength || !(camera == .ready || pretend) { phase = .rowDone(row) } else { rest() }
     }
     private func savePretend() {
         phase = .saving
         let sport = store?.all.movement(movementID)?.knownSport ?? .other
         entry = Clip(personID: personID, movementID: movementID, sample: FilmTake.sample(for: sport), takenAt: filmedAt, seconds: SampleVideo.length, fps: Double(SampleVideo.rate))
+        if sport == .golf, FilmPrefs.cutsAtHit { entry?.moment = 1.8; cutAtHit = true }
         keepEntry()
     }
     private func dropFile() {
@@ -358,7 +417,7 @@ final class FilmTake: ObservableObject {
         file = nil; slip = nil
     }
     func another() {
-        entry = nil; trouble = nil; phase = .idle
+        entry = nil; trouble = nil; row = 0; leftOne = false; phase = .idle
     }
 
     // MARK: A take from before
@@ -382,7 +441,7 @@ final class FilmTake: ObservableObject {
             if data.person(s.personID) == nil { s.personID = personID }
         }
         trouble = nil
-        file = first.url; slip = s
+        file = first.url; slip = s; leftOne = true; cutAtHit = nil
         save()
     }
     func removeLeft() {

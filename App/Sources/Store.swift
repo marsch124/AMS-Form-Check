@@ -61,7 +61,9 @@ struct Place: Equatable {
 @MainActor
 final class Store: ObservableObject {
     @Published private(set) var data = FormCheckData() { didSet { allKept = nil } }
-    /// `all`, kept until `data` changes.
+    /// The other person's clips (see `TogetherLink`): for the screens only, never written to a file.
+    @Published var guests: [SharedClip] = [] { didSet { allKept = nil } }
+    /// `all`, kept until `data` or `guests` changes.
     private var allKept: FormCheckData?
     @Published private(set) var fileState: FileState = .looking
     @Published private(set) var safetyCopies: [URL] = []
@@ -174,6 +176,7 @@ final class Store: ObservableObject {
         // No first-start seed: a real first start is EMPTY. Only `-demo` fills the (temporary) data with the sample.
         // `-empty` shows the very first start.
         if Store.isDemo { data = args.contains("-empty") ? FormCheckData() : FormCheckData.sample(now: Date()) }
+        if Store.isDemo, !args.contains("-empty") { guests = FormCheckData.sampleGuests(now: Date()) }
         if isTestRun && args.contains("-needsUpdate") { data.format = FormCheckData.currentFormat + 1 }
         if isTestRun && args.contains("-saveProblem") { saveProblem = "The file could not be written." }
         if !isTestRun {
@@ -605,7 +608,7 @@ final class Store: ObservableObject {
     /// The starter list is never written by itself: a starter record enters the file only when it is changed.
     var all: FormCheckData {
         if let allKept { return allKept }
-        let made = FormCheckData.merged(Starter.data(), data).keepingUsed
+        let made = Together.joined(FormCheckData.merged(Starter.data(), data), guests).keepingUsed
         allKept = made
         return made
     }

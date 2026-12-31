@@ -35,12 +35,16 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CKSharingSupported</key>
+	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.sports</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Form Check films your movement so you can look at it slowly.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Form Check listens for the hit of a golf ball to cut the clip around it. No sound is kept.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Form Check saves the clips you film into Photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

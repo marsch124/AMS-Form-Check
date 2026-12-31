@@ -202,6 +202,8 @@ struct ClipCard: View {
                     Text(Words.day(clip.takenAt)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                     if clip.isModel { Text("Model").font(.caption.weight(.bold)).foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 1)
                         .background(Theme.sport(sport), in: Capsule()) }
+                    if clip.isGuest { Label("Shared", systemImage: "person.2.fill").font(.caption.weight(.bold)).foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(Color(hex: Guide.Hex.together), in: Capsule()) }
                     Spacer(minLength: 0)
                 }
                 let line = [clip.cue, clip.detail].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -213,8 +215,10 @@ struct ClipCard: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("clip-card-\(clip.id)")
         .contextMenu {
+            if !clip.isGuest {
             Button { store.updateClip(clip.id) { $0.star.toggle() } } label: { Label(clip.star ? "Take the star off" : "Star", systemImage: clip.star ? "star.slash" : "star") }
             Button { nav.sheet = .clipInfo(clip.id) } label: { Label("Details", systemImage: "square.and.pencil") }
+            }
         }
     }
 }

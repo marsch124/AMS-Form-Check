@@ -205,7 +205,8 @@ struct BesideScreen: View {
     }
     private func saveMoment() {
         momentSave?.cancel()
-        guard let new = pair.unsavedMoment else { return }
+        // The other person's clip is only shifted here on this page, never changed.
+        guard let new = pair.unsavedMoment, store.all.clip(new.id)?.isGuest != true else { return }
         if store.updateClip(new.id, { $0.moment = new.moment }) { pair.momentSaved() }
     }
 
@@ -217,10 +218,12 @@ struct BesideScreen: View {
         let own = ClipRules.clips(in: data, person: clip.personID, movement: clip.movementID).filter { $0.id != clip.id && !$0.isModel }
         let models = ClipRules.models(in: data, movement: clip.movementID).filter { $0.id != clip.id }
         let model = models.first
+        // The same movement by the other people on the list.
+        let others = data.liveClips.filter { $0.movementID == clip.movementID && $0.personID != clip.personID && !$0.isModel }.sorted { $0.takenAt > $1.takenAt }
         let isLast = other != nil && other?.id == last?.id
         let isModel = other != nil && !isLast && other?.id == model?.id
         return HStack(spacing: Theme.gap) {
-            if !own.isEmpty || !models.isEmpty {
+            if !own.isEmpty || !models.isEmpty || !others.isEmpty {
                 Text("Beside:").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink(main, scheme)).fixedSize()
                 if let last {
                     PlayerTile(title: "Last time", symbol: "clock.arrow.circlepath", colour: main, on: isLast, id: "beside-last") { pick(last.id) }
@@ -230,6 +233,9 @@ struct BesideScreen: View {
                 }
                 Menu {
                     if !own.isEmpty { Section("Clips") { ForEach(own) { row($0, other) } } }
+                    ForEach(data.livePersons.filter { p in others.contains { $0.personID == p.id } }) { p in
+                        Section(p.name) { ForEach(others.filter { $0.personID == p.id }) { row($0, other) } }
+                    }
                     if !models.isEmpty { Section("Model clips") { ForEach(models) { row($0, other) } } }
                 } label: {
                     PlayerTileFace(title: "Pick", symbol: "list.bullet", colour: main, on: other != nil && !isLast && !isModel)

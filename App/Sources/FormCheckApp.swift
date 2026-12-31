@@ -6,6 +6,11 @@ import FormCheckCore
 struct FormCheckApp: App {
     @StateObject private var store = Store()
     @StateObject private var nav = Nav()
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(LinkAppDelegate.self) private var link
+    #else
+    @NSApplicationDelegateAdaptor(LinkAppDelegate.self) private var link
+    #endif
 
     var body: some Scene {
         WindowGroup {

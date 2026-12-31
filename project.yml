@@ -14,8 +14,8 @@ settings:
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
     # The version lives here only; the Info.plist reads it from these two.
-    MARKETING_VERSION: "0.1"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2"
+    CURRENT_PROJECT_VERSION: "2"
 packages:
   FormCheckCore:
     path: Core
@@ -33,7 +33,7 @@ targets:
       properties:
         com.apple.developer.icloud-container-identifiers: [iCloud.com.schabbauer.AMSFormCheck]
         com.apple.developer.ubiquity-container-identifiers: [iCloud.com.schabbauer.AMSFormCheck]
-        com.apple.developer.icloud-services: [CloudDocuments]
+        com.apple.developer.icloud-services: [CloudDocuments, CloudKit]
     settings:
       base:
         # The Mac file reads "AMS Form Check.app"; module and executable keep the joined name.
@@ -70,7 +70,10 @@ targets:
         # A Mac category — a wrong one makes the Mac TestFlight install fail.
         LSApplicationCategoryType: public.app-category.sports
         ITSAppUsesNonExemptEncryption: false
+        # The invitation to see each other's clips opens the app.
+        CKSharingSupported: true
         NSCameraUsageDescription: Form Check films your movement so you can look at it slowly.
+        NSMicrophoneUsageDescription: Form Check listens for the hit of a golf ball to cut the clip around it. No sound is kept.
         NSPhotoLibraryUsageDescription: Your clips stay in Photos. Form Check needs to see your videos there to play them.
         NSPhotoLibraryAddUsageDescription: Form Check saves the clips you film into Photos.
         # Other apps can open Form Check with amsformcheck://

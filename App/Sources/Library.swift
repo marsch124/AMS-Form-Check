@@ -173,6 +173,7 @@ final class Library: ObservableObject {
             guard let url = await SampleVideo.url(clip.sample) else { return .failed("The sample video could not be drawn.") }
             return .asset(AVURLAsset(url: url))
         }
+        if clip.isGuest { return await TogetherLink.shared.video(clip.id, progress: progress) }
         await askAccess()
         switch await look(clip.cloudID) {
         case .missing: return .missing
@@ -191,6 +192,8 @@ final class Library: ObservableObject {
         var image: PlatformImage?
         if !clip.sample.isEmpty {
             image = await SampleVideo.still(clip.sample)
+        } else if clip.isGuest {
+            image = TogetherLink.shared.still(clip.id)
         } else if case .asset(let asset) = await look(clip.cloudID) {
             image = await LibraryPhotos.picture(asset, pixels: side * 2)
         }
@@ -207,7 +210,7 @@ final class Library: ObservableObject {
     /// A video that one of `others` uses stays, also when the two clips know it by different names.
     func remove(_ clips: [Clip], others: [Clip]) async -> Bool {
         notFound = []
-        let real = clips.filter { $0.sample.isEmpty && !$0.cloudID.isEmpty }
+        let real = clips.filter { $0.sample.isEmpty && !$0.cloudID.isEmpty && !$0.isGuest }
         if real.isEmpty { return true }
         guard !Library.offLimits else { return false }
         await askAccess()

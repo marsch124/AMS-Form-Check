@@ -31,10 +31,16 @@ struct NavRow: View {
 
 /// What filming does on this device (kept on the device, not in iCloud).
 enum FilmPrefs {
-    static let countdowns = [3, 5, 10], lengths = [5, 8, 12, 20], rates = [120, 240]
+    static let countdowns = [3, 5, 10], lengths = [5, 8, 12, 20], rates = [120, 240], rests = [10, 15, 20, 30]
     static var countdown: Int { pick("filmCountdown", countdowns, 5) }
     static var seconds: Int { pick("filmSeconds", lengths, 8) }
     static var fps: Int { pick("filmFps", rates, 240) }
+    /// Ten in a row: from one swing saved to the next one filmed.
+    static var rest: Int { max(pick("filmRest", rests, 15), countdown) }
+    /// Golf: listen for the hit and cut around it.
+    static var cutsAtHit: Bool { UserDefaults.standard.object(forKey: "filmCutsAtHit") as? Bool ?? true }
+    /// The outline of last time in the camera.
+    static var outline: Bool { UserDefaults.standard.object(forKey: "filmOutline") as? Bool ?? true }
     private static func pick(_ key: String, _ allowed: [Int], _ fallback: Int) -> Int {
         let v = UserDefaults.standard.integer(forKey: key)
         return allowed.contains(v) ? v : fallback
@@ -47,9 +53,12 @@ struct SettingsScreen: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var nav: Nav
     @ObservedObject private var library = Library.shared
+    @ObservedObject private var link = TogetherLink.shared
     @AppStorage("filmCountdown") private var countdown = 5
     @AppStorage("filmSeconds") private var seconds = 8
     @AppStorage("filmFps") private var fps = 240
+    @AppStorage("filmRest") private var rest = 15
+    @AppStorage("filmCutsAtHit") private var cutsAtHit = true
 
     private var film: Color { Theme.sport(.golf) }
 
@@ -62,7 +71,15 @@ struct SettingsScreen: View {
                 VStack(alignment: .leading, spacing: Theme.gap) {
                     choice("Countdown before it films", FilmPrefs.countdowns, FilmPrefs.countdown, "s", "settings-countdown") { countdown = $0 }
                     choice("It films for", FilmPrefs.lengths, FilmPrefs.seconds, "s", "settings-seconds") { seconds = $0 }
+                    choice("10 in a row: time between two", FilmPrefs.rests, FilmPrefs.rests.contains(rest) ? rest : 15, "s", "settings-rest") { rest = $0 }
                     choice("Pictures a second (slow motion)", FilmPrefs.rates, FilmPrefs.fps, "", "settings-fps") { fps = $0 }
+                    Toggle(isOn: $cutsAtHit) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Cut golf swings at the hit").font(.subheadline.weight(.semibold))
+                            Text("The microphone hears the hit. No sound is kept.").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(film).accessibilityIdentifier("settings-hit")
                 }
             }
             Text("240 is the smoothest. When the camera cannot do it, Form Check takes the most it can.")
@@ -70,8 +87,10 @@ struct SettingsScreen: View {
             #endif
 
             PartHeading(text: "People and movements", colour: Theme.people).padding(.top, 4).padding(.leading, 4)
-            NavRow(symbol: "person.2.fill", colour: Theme.people, title: "People", sub: store.all.livePersons.map(\.name).joined(separator: ", "), id: "settings-people") { nav.open(.people) }
+            NavRow(symbol: "person.fill", colour: Theme.people, title: "People", sub: store.all.livePersons.map(\.name).joined(separator: ", "), id: "settings-people") { nav.open(.people) }
             NavRow(symbol: "list.bullet", colour: Theme.people, title: "Movements", sub: count(store.all.liveMovements.count, "movement"), id: "settings-movements") { nav.open(.movements) }
+
+            NavRow(symbol: "person.2.fill", colour: Theme.together, title: "See each other's clips", sub: link.role == .none ? "Two people, each on their own iPhone" : "Shared with \(link.otherName)", id: "settings-together") { nav.open(.together) }
 
             PartHeading(text: "Clips", colour: Theme.storage).padding(.top, 4).padding(.leading, 4)
             NavRow(symbol: "clock.arrow.circlepath", colour: Theme.storage, title: "Older than 3 months (\(offered.count))",

@@ -2,7 +2,8 @@ import AVFoundation
 
 /// The tones while filming: he stands five metres away and may not see the screen. A short beep every second of the
 /// countdown, a long high tone when filming starts, a falling pair when it has stopped. Heard with the silent switch
-/// on too. The clips themselves are filmed without sound, so no tone ends up in them.
+/// on too. The clips themselves are filmed without sound, so no tone
+/// ends up in them.
 final class FilmSounds: @unchecked Sendable {
     enum Tone { case beep, start, end }
     /// Off in tests and in the demo.
@@ -12,11 +13,18 @@ final class FilmSounds: @unchecked Sendable {
 
     init(on: Bool) { self.on = on }
 
-    func open() {
-        guard on else { return }
+    /// `listening`: the microphone is used too. `then` runs when the sound is set, on the main thread.
+    func open(listening: Bool, then: @escaping @MainActor () -> Void) {
+        guard on else { Task { @MainActor in then() }; return }
         queue.async { [self] in
+            defer { Task { @MainActor in then() } }
             #if os(iOS)
-            try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.duckOthers])
+            if listening {
+                // Without the last option the tones would come out of the small speaker one holds to the ear.
+                try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .videoRecording, options: [.duckOthers, .allowBluetoothA2DP, .defaultToSpeaker])
+            } else {
+                try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.duckOthers])
+            }
             try? AVAudioSession.sharedInstance().setActive(true)
             #endif
             guard players.isEmpty else { return }

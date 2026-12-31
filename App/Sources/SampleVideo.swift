@@ -35,6 +35,21 @@ enum SampleVideo {
         draw(name, seconds, in: c)
         return c.makeImage()
     }
+    /// The drawn body as a white patch on black, for the outline of last time.
+    static func shadow(_ name: String, at seconds: Double) -> CGImage? {
+        let w = Int(size.width), h = Int(size.height), f = figure(name, seconds)
+        guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        c.setFillColor(gray: 0, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        c.translateBy(x: 0, y: CGFloat(h)); c.scaleBy(x: CGFloat(h), y: -CGFloat(h))
+        c.setLineCap(.round); c.setLineJoin(.round)
+        c.setStrokeColor(gray: 1, alpha: 1); c.setFillColor(gray: 1, alpha: 1)
+        func line(_ names: [String], _ thick: Double) { c.setLineWidth(thick); c.addLines(between: names.map { f[$0] }); c.strokePath() }
+        for s in ["left", "right"] { line([s + "Hip", s + "Knee", s + "Ankle"], 0.055); line([s + "Shoulder", s + "Elbow", s + "Wrist"], 0.050) }
+        c.setLineWidth(0.075); c.addLines(between: ["rightShoulder", "leftShoulder", "leftHip", "rightHip"].map { f[$0] }); c.closePath(); c.drawPath(using: .fillStroke)
+        c.setLineWidth(0.04); c.addLines(between: [f["neck"], f.head]); c.strokePath()
+        c.fillEllipse(in: CGRect(x: f.head.x - 0.05, y: f.head.y - 0.05, width: 0.10, height: 0.10))
+        return c.makeImage()
+    }
     /// The still picture for lists: a telling moment of the movement.
     static func still(_ name: String) async -> PlatformImage? {
         guard let image = await Task.detached(operation: { picture(name, at: name.hasPrefix("golf") ? 1.4 : 1.8) }).value else { return nil }

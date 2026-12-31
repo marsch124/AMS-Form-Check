@@ -92,7 +92,7 @@ struct ClipScreen: View {
                         if figure { PlayerFigure(clip: clip, player: player) }
                         if !clip.marksHidden {
                             MarksLayer(marks: $marks, tool: cutting ? nil : tool, colour: colour, selected: $selected).id(clip.id)
-                                .allowsHitTesting(!cutting)
+                                .allowsHitTesting(!cutting && !clip.isGuest)
                         }
                     }
                     .frame(width: s.width, height: s.height)
@@ -118,7 +118,26 @@ struct ClipScreen: View {
         PlayerTransport(playing: player.playing, colour: main, name: "clip", keys: onTop && !opinion && nav.sheet == nil,
                         step: { player.step($0) }, toggle: { player.toggle() })
         PlayerSpeeds(rate: $player.rate, colour: main, name: "clip")
-        if cutting { cutCard(part, main) } else { tools(clip, sport, main) }
+        if cutting { cutCard(part, main) } else { if clip.isGuest { guestTools(clip, sport, main) } else { tools(clip, sport, main) } }
+    }
+
+    /// The other person's clip: to look at, not to change.
+    @ViewBuilder private func guestTools(_ clip: Clip, _ sport: Sport, _ main: Color) -> some View {
+        HStack(spacing: Theme.gap) {
+            PlayerTile(title: "Figure", symbol: "figure.stand", colour: Theme.figure, on: figure, id: "clip-figure") { figure.toggle() }
+            if sport == .golf { stillsTile(main) }
+            besideTile(main)
+        }
+        Label { Text(["Shared with you: look, not change.", clip.cue, clip.note].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote).fixedSize(horizontal: false, vertical: true) } icon: {
+            Image(systemName: "person.2.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.together)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("clip-guest")
+    }
+    private func stillsTile(_ main: Color) -> some View {
+        PlayerTile(title: "4 stills", symbol: "square.grid.2x2", colour: main, id: "clip-stills") { player.pause(); saveMarks(); nav.open(.stills(id)) }
+    }
+    private func besideTile(_ main: Color) -> some View {
+        PlayerTile(title: "Beside", symbol: "rectangle.split.2x1", colour: main, id: "clip-beside") { player.pause(); saveMarks(); nav.open(.beside(id, nil)) }
     }
 
     @ViewBuilder private func tools(_ clip: Clip, _ sport: Sport, _ main: Color) -> some View {
@@ -155,14 +174,13 @@ struct ClipScreen: View {
             }
         }
         HStack(spacing: Theme.gap) {
-            PlayerTile(title: "Set \(sport.momentWord.lowercased()) here", symbol: clip.moment == nil ? "flag" : "flag.fill", colour: main, id: "clip-moment") {
+            PlayerTile(title: "Set \(sport.momentWord.lowercased())", symbol: clip.moment == nil ? "flag" : "flag.fill", colour: main, id: "clip-moment") {
                 player.pause()
                 let t = player.clock.time
                 store.updateClip(id) { $0.moment = t }
             }
-            PlayerTile(title: "Beside", symbol: "rectangle.split.2x1", colour: main, id: "clip-beside") {
-                player.pause(); saveMarks(); nav.open(.beside(id, nil))
-            }
+            if sport == .golf { stillsTile(main) }
+            besideTile(main)
             PlayerTile(title: "Opinion", symbol: "text.bubble", colour: Theme.opinion, id: "clip-opinion") {
                 player.pause(); saveMarks(); opinion = true
             }

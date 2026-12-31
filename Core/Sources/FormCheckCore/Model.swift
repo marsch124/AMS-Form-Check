@@ -183,6 +183,13 @@ public struct Clip: Record, Sendable {
     public var marksAt: Date
     public var cutAt: Date
     public var opinionSetAt: Date
+    /// Golf: where three of the four stills stand, in seconds (start, top, finish; the fourth is `moment`). Empty = the
+    /// app looks for them itself; filled once he has moved one. Belongs to the cut (`cutAt`).
+    public var stills: [Double]
+    /// How the name of a video starts that lives on the other person's iPhone (see `Together`).
+    public static let guestMark = "shared:"
+    /// A clip from the other person's iPhone: it can be looked at, never changed, and is never written to the file.
+    public var isGuest: Bool { cloudID.hasPrefix(Clip.guestMark) }
     /// How the name of a video starts that only this device knows (Photos had no iCloud name for it yet).
     public static let localMark = "local:"
 
@@ -192,11 +199,11 @@ public struct Clip: Record, Sendable {
         self.cloudID = cloudID; self.sample = sample; self.takenAt = takenAt.toMillisecond; self.seconds = seconds; self.fps = fps
         trimStart = 0; trimEnd = 0; moment = nil; star = false; note = ""; cue = ""; detail = ""; isModel = false
         marks = []; marksHidden = false; opinion = ""; opinionAt = nil; keepUntil = nil
-        marksAt = now; cutAt = now; opinionSetAt = now
+        marksAt = now; cutAt = now; opinionSetAt = now; stills = []
     }
     enum CodingKeys: String, CodingKey {
         case id, meta, personID, movementID, cloudID, sample, takenAt, seconds, fps, trimStart, trimEnd, moment, star, note, cue,
-             detail, isModel, marks, marksHidden, opinion, opinionAt, keepUntil, marksAt, cutAt, opinionSetAt
+             detail, isModel, marks, marksHidden, opinion, opinionAt, keepUntil, marksAt, cutAt, opinionSetAt, stills
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -215,16 +222,17 @@ public struct Clip: Record, Sendable {
         marksAt = try c.get(.marksAt, meta.modifiedAt)
         cutAt = try c.get(.cutAt, meta.modifiedAt)
         opinionSetAt = try c.get(.opinionSetAt, meta.modifiedAt)
+        stills = try c.get(.stills, [])
     }
 
     private mutating func takeMarks(from o: Clip) { marks = o.marks; marksHidden = o.marksHidden; marksAt = o.marksAt }
-    private mutating func takeCut(from o: Clip) { trimStart = o.trimStart; trimEnd = o.trimEnd; moment = o.moment; cutAt = o.cutAt }
+    private mutating func takeCut(from o: Clip) { trimStart = o.trimStart; trimEnd = o.trimEnd; moment = o.moment; stills = o.stills; cutAt = o.cutAt }
     private mutating func takeOpinion(from o: Clip) { opinion = o.opinion; opinionAt = o.opinionAt; opinionSetAt = o.opinionSetAt }
 
     /// After a change: gives every part that differs from `old` the time `now`, and only those.
     public mutating func stampChanges(since old: Clip, now: Date = .stamp) {
         if marks != old.marks || marksHidden != old.marksHidden { marksAt = now.after(old.marksAt) }
-        if trimStart != old.trimStart || trimEnd != old.trimEnd || moment != old.moment { cutAt = now.after(old.cutAt) }
+        if trimStart != old.trimStart || trimEnd != old.trimEnd || moment != old.moment || stills != old.stills { cutAt = now.after(old.cutAt) }
         if opinion != old.opinion || opinionAt != old.opinionAt { opinionSetAt = now.after(old.opinionSetAt) }
         var rest = old
         rest.takeMarks(from: self); rest.takeCut(from: self); rest.takeOpinion(from: self)
@@ -254,7 +262,7 @@ public struct Clip: Record, Sendable {
 // MARK: - The whole file
 
 public struct FormCheckData: Codable, Equatable, Sendable {
-    public static let currentFormat = 1
+    public static let currentFormat = 2
     public var format: Int
     public var persons: [Person]
     public var movements: [Movement]

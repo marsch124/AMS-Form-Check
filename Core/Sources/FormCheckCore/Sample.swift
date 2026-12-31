@@ -34,4 +34,11 @@ public extension FormCheckData {
         ]
         return d
     }
+    /// An invented clip as it comes from the other person's iPhone.
+    static func sampleGuests(now: Date = Date()) -> [SharedClip] {
+        var c = Clip(id: "c_g1", personID: "p_2", movementID: "mv_driver", cloudID: Clip.guestMark + "c_g1", sample: "golf-b",
+                     takenAt: now.addingTimeInterval(-6 * 86_400), seconds: 3, fps: 60, now: now)
+        c.moment = 1.8; c.cue = "Turn the hips"; c.detail = "Driver"
+        return [SharedClip(clip: c, person: nil, movement: nil)]
+    }
 }

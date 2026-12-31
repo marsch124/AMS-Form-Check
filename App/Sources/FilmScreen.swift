@@ -13,6 +13,8 @@ struct FilmScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scene
     @StateObject private var take = FilmTake()
+    @StateObject private var last = LastOutline()
+    @AppStorage("filmOutline") private var outline = true
     @ObservedObject private var library = Library.shared
 
     private var movement: Movement? { store.all.movement(movementID) }
@@ -41,6 +43,7 @@ struct FilmScreen: View {
         .notSavedAlert()
         .onAppear { take.open(store: store, movementID: movementID, personID: personID) }
         .onDisappear { take.leave() }
+        .task { await last.open(store.all, movement: movementID, person: personID) }
         .onChange(of: scene) { _, new in if new == .background { take.wentAway() } }
         .screenID("film-screen")
     }
@@ -50,7 +53,7 @@ struct FilmScreen: View {
     private var isSaving: Bool { take.phase == .finishing || take.phase == .saving }
     /// Once a take is safe there is nothing left to cancel; one that is not saved is kept, not cancelled.
     private var leaveWord: String {
-        switch take.phase { case .saved: "Done"; case .unsaved: "Close"; case .finishing, .saving: take.slow ? "Close" : "Saving …"; default: "Cancel" }
+        switch take.phase { case .saved, .rowDone: "Done"; case .unsaved: "Close"; case .finishing, .saving: take.slow ? "Close" : "Saving …"; default: "Cancel" }
     }
     private var leaveSymbol: String { take.slow ? "xmark" : isSaving ? "hourglass" : leaveWord == "Done" ? "checkmark" : "xmark" }
     @State private var askingLeft = false
@@ -61,9 +64,11 @@ struct FilmScreen: View {
         ZStack {
             Color.black
             picture
+            if outline, let drawn = last.drawn, fits(drawn), showsOutline { OutlineLayer(drawn: drawn, mirrored: take.front && !take.pretend) }
             if let big { BigWords(top: big.top, number: big.number, bottom: big.bottom, colour: Color(hex: sport.hex), held: take.way == .press) }
         }
         .clipped()
+        .overlay(alignment: .bottom) { if take.phase == .idle { outlineButton } }
         .overlay(alignment: .top) {
             HStack(spacing: 8) {
                 Button { dismiss() } label: { overPicture(leaveWord, leaveSymbol) }
@@ -81,6 +86,20 @@ struct FilmScreen: View {
         HStack(spacing: 6) { Image(systemName: symbol).font(.system(size: 20, weight: .semibold)); Text(word).font(.headline) }
             .foregroundStyle(.white).padding(.horizontal, 12).frame(minHeight: 44)
             .background(.black.opacity(0.6), in: Capsule()).contentShape(Capsule())
+    }
+    /// While he gets ready, not while it films.
+    private var showsOutline: Bool { switch take.phase { case .idle, .counting, .resting: take.pretend || take.camera == .ready; default: false } }
+    private func fits(_ d: LastOutline.Drawn) -> Bool { take.pretend || d.tall == take.tall }
+    @ViewBuilder private var outlineButton: some View {
+        if let drawn = last.drawn, showsOutline {
+            if fits(drawn) {
+                Button { outline.toggle() } label: { overPicture(outline ? "Hide outline of \(drawn.day)" : "Outline of \(drawn.day)", "person.and.background.dotted") }
+                    .buttonStyle(.plain).accessibilityIdentifier("film-outline").padding(Theme.edge)
+            } else if outline {
+                Text("Last time the iPhone \(drawn.tall ? "stood upright" : "lay on its side").").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.6), in: Capsule()).padding(Theme.edge)
+            }
+        }
     }
     private var showsCamera: Bool { switch take.camera { case .ready, .starting, .problem: true; default: false } }
 
@@ -114,13 +133,18 @@ struct FilmScreen: View {
     /// What is happening, large enough to read from where he stands.
     private var big: (top: String, number: String?, bottom: String?)? {
         switch take.phase {
-        case .counting(let n): ("Films in", "\(n)", nil)
+        case .counting(let n): (ofTen ?? "Films in", "\(n)", nil)
+        case .resting(let n): ("\(take.row) saved", "\(n)", "s to the next")
+        case .rowDone(let n): ("\(n) saved", nil, nil)
         case .starting: ("Starting", nil, nil)
-        case .filming(let n): take.way == .countdown ? ("Filming", "\(n)", "s left") : ("Filming", "\(n)", "s")
+        case .filming(let n): take.way == .press ? ("Filming", "\(n)", "s") : ("Filming", "\(n)", "s left")
         case .finishing, .saving: ("Saving", nil, nil)
         default: nil
         }
     }
+
+    /// "3 of 10 in", over the countdown's number.
+    private var ofTen: String? { take.way == .row ? "\(take.row + 1) of \(FilmTake.rowLength) in" : nil }
 
     // MARK: The buttons
 
@@ -136,17 +160,30 @@ struct FilmScreen: View {
             case .idle:
                 if !take.left.isEmpty { leftOver }
                 idle
-            case .counting, .starting, .filming:
+            case .counting, .resting, .starting, .filming:
                 Button { take.stop() } label: { Label("Stop", systemImage: "stop.fill").imageScale(.large) }
                     .buttonStyle(MainButtonStyle(colour: colour)).accessibilityIdentifier("film-stop")
                 line(stopLine)
             case .finishing, .saving:
                 HStack(spacing: 8) { ProgressView(); Text(take.slow ? "Photos is slow to answer. You can close this page; saving goes on." : "Saving into Photos … You can leave this page when it is done.").font(.subheadline).fixedSize(horizontal: false, vertical: true) }
                     .frame(minHeight: 50).accessibilityElement(children: .combine).accessibilityIdentifier("film-saving")
+            case .rowDone(let n):
+                if let t = take.trouble { trouble(t) }
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 20, weight: .bold)).foregroundStyle(colour)
+                    Text("\(Words.clips(n)) saved").font(.headline)
+                }
+                .accessibilityElement(children: .combine).accessibilityIdentifier("film-row-done")
+                HStack(spacing: Theme.gap) {
+                    Button { take.another() } label: { Label("Film more", systemImage: "video.fill") }
+                        .buttonStyle(MainButtonStyle(colour: colour)).accessibilityIdentifier("film-row-more")
+                    Button { dismiss(); DispatchQueue.main.async { nav.show(movement: movementID) } } label: { Label("Look at them", systemImage: "play.fill") }
+                        .buttonStyle(MainButtonStyle(colour: colour)).accessibilityIdentifier("film-row-look")
+                }
             case .saved(let id):
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 20, weight: .bold)).foregroundStyle(colour)
-                    Text("Saved").font(.headline)
+                    Text(savedWords).font(.headline)
                 }
                 .accessibilityElement(children: .combine).accessibilityIdentifier("film-saved")
                 HStack(spacing: Theme.gap) {
@@ -190,8 +227,9 @@ struct FilmScreen: View {
             if let t = take.trouble { trouble(t) }
             if library.access == .denied { trouble("A take could not be saved. " + Library.accessWords(.denied)); SettingsButton(colour: colour) }
             HStack(spacing: Theme.gap) {
-                ChoiceButton(title: "Countdown", symbol: "timer", chosen: take.way == .countdown, colour: colour, id: "film-mode-countdown") { take.way = .countdown }
-                ChoiceButton(title: "I press", symbol: "hand.tap.fill", chosen: take.way == .press, colour: colour, id: "film-mode-press") { take.way = .press }
+                PlayerTile(title: "Countdown", symbol: "timer", colour: colour, on: take.way == .countdown, id: "film-mode-countdown") { take.way = .countdown }
+                PlayerTile(title: "\(FilmTake.rowLength) in a row", symbol: "repeat", colour: colour, on: take.way == .row, id: "film-mode-row") { take.way = .row }
+                PlayerTile(title: "I press", symbol: "hand.tap.fill", colour: colour, on: take.way == .press, id: "film-mode-press") { take.way = .press }
             }
             Button { take.start() } label: { Label("Start", systemImage: "video.fill").imageScale(.large) }
                 .buttonStyle(MainButtonStyle(colour: colour)).accessibilityIdentifier("film-start")
@@ -199,13 +237,25 @@ struct FilmScreen: View {
         }
     }
     private var startLine: String {
-        let how = take.way == .countdown ? "Counts \(FilmPrefs.countdown) s with beeps, films \(FilmPrefs.seconds) s, stops by itself."
-            : "Films until you press Stop, \(FilmTake.longest) s at most."
+        let how = switch take.way {
+        case .countdown: "Counts \(FilmPrefs.countdown) s with beeps, films \(FilmPrefs.seconds) s, stops by itself."
+        case .row: "Films \(FilmTake.rowLength) times by itself, \(FilmPrefs.seconds) s each, \(FilmPrefs.rest) s in between."
+        case .press: "Films until you press Stop, \(FilmTake.longest) s at most."
+        }
         return how + (take.rate > 0 ? " \(take.rate) pictures a second." : "")
     }
     private var stopLine: String {
+        if take.way == .row {
+            switch take.phase {
+            case .counting, .resting: return take.row == 0 ? "Stop goes back to the start." : "Stop ends the row. The \(Words.clips(take.row)) stay saved."
+            default: return "Stop ends this film and the row, and keeps it."
+            }
+        }
         if case .counting = take.phase { return "Stop goes back to the start." }
         return "Stop ends the film here and keeps it."
+    }
+    private var savedWords: String {
+        switch take.cutAtHit { case true?: "Saved, cut around the hit"; case false?: "Saved whole: no hit was heard"; case nil: "Saved" }
     }
     private func line(_ text: String) -> some View {
         Text(text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

@@ -8,7 +8,9 @@ enum Route: Hashable {
     case clip(String)
     /// A clip beside another one; nil = the app picks last time (or the model clip).
     case beside(String, String?)
-    case settings, guide, whatsNew, copies, people, movements, offered
+    case settings, guide, whatsNew, copies, people, movements, offered, together
+    /// The four stills of a swing.
+    case stills(String)
 }
 
 /// Every page with Cancel and Save (or Done). One at a time, over whatever page is showing.
@@ -53,6 +55,7 @@ struct RootView: View {
     @EnvironmentObject private var nav: Nav
     @Environment(\.scenePhase) private var phase
     @State private var opened = false
+    private let link = TogetherLink.shared
 
     var body: some View {
         GeometryReader { geo in
@@ -83,6 +86,8 @@ struct RootView: View {
                         case .people: PeopleScreen()
                         case .movements: MovementsScreen()
                         case .offered: OfferedScreen()
+                        case .together: TogetherScreen()
+                        case .stills(let id): StillsScreen(id: id).inlineTitle()
                         }
                     }
                 }
@@ -108,14 +113,28 @@ struct RootView: View {
             .environmentObject(store).environmentObject(nav)
             .modifier(TestLook())
         }
-        .onAppear { store.firstScreenShown(); DispatchQueue.main.async { openForPictures() }; betterNames() }
-        .onChange(of: store.hasReadSharedFile) { _, read in if read { betterNames() } }
+        .onReceive(NotificationCenter.default.publisher(for: .togetherInvitation)) { _ in join() }
+        .onChange(of: store.waitingToShare) { _, waits in if !waits, link.role != .none { link.sync() } }
+        .onAppear { link.attach(store); link.cameToFront(); join(); store.firstScreenShown(); DispatchQueue.main.async { openForPictures() }; betterNames() }
+        .onChange(of: store.hasReadSharedFile) { _, read in if read { betterNames(); link.cameToFront() } }
         .onChange(of: phase) { _, new in
-            if new == .active { store.cameToFront(); betterNames() }
+            if new == .active { store.cameToFront(); betterNames(); link.cameToFront() }
             else {
                 store.flush()
-                if new == .background { store.wentToBack() }
+                if new == .background { store.wentToBack(); link.wentToBack() }
             }
+        }
+    }
+
+    /// An invitation was opened: take it, show what came of it, and show the clips of whoever uses this device
+    /// (the one who is invited is the second name on the list, unless they already picked somebody).
+    private func join() {
+        guard let invitation = Invitations.take() else { return }
+        nav.sheet = nil
+        nav.path = [.settings, .together]
+        Task {
+            await link.accept(invitation)
+            if link.role == .member, UserDefaults.standard.string(forKey: "personID") == nil, let second = store.all.livePersons.dropFirst().first { nav.personID = second.id }
         }
     }
 
@@ -154,6 +173,9 @@ struct RootView: View {
         case "people": nav.path = [.settings, .people]
         case "movements": nav.path = [.settings, .movements]
         case "offered": nav.path = [.offered]
+        case "together", "togetheron": nav.path = [.settings, .together]
+        case "stills": nav.selected = first; nav.path = (nav.wide ? [] : [.movement(first)]) + [.clip(clip), .stills(clip)]
+        case "guest": nav.personID = "p_2"; nav.selected = first; nav.path = (nav.wide ? [] : [.movement(first)]) + [.clip("c_g1")]
         default: break
         }
         switch LaunchArg.value("-sheet") {
