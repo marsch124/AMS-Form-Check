@@ -102,7 +102,7 @@ struct ClipInfoSheet: View {
                     }
                 }
                 Button { asking = true } label: { Label("Remove this clip", systemImage: "trash") }
-                    .buttonStyle(TintButtonStyle(colour: Theme.warn)).disabled(busy).accessibilityIdentifier("info-remove")
+                    .buttonStyle(TintButtonStyle(colour: Theme.storage)).disabled(busy).accessibilityIdentifier("info-remove")
                 if !problem.isEmpty { NoticeCard(text: problem, alarm: true, id: "info-problem") }
             }
         }
@@ -143,7 +143,13 @@ struct ClipInfoSheet: View {
         Task {
             defer { busy = false }
             let videos = fromPhotos ? ClipRules.videosToRemove([clip], in: store.all) : []
-            if !videos.isEmpty, !(await Library.shared.remove(videos)) { problem = notRemoved; return }
+            if !videos.isEmpty {
+                guard await Library.shared.remove(videos, others: store.all.liveClips.filter { $0.id != id }) else { problem = notRemoved; return }
+                if Library.shared.notFound.contains(id) {
+                    problem = "Its video is not on this device, so nothing was removed. Use \"Remove from Form Check only\", or do it on the device that has the video."
+                    return
+                }
+            }
             if store.removeClips([id]) {
                 nav.path.removeAll { $0 == .clip(id) || { if case .beside(let a, let b) = $0 { return a == id || b == id }; return false }($0) }
                 dismiss()
@@ -178,7 +184,7 @@ struct MovementSheet: View {
             }
             if id != nil {
                 Button { asking = true } label: { Label("Remove this movement", systemImage: "trash") }
-                    .buttonStyle(TintButtonStyle(colour: Theme.warn)).disabled(holds).accessibilityIdentifier("movement-remove")
+                    .buttonStyle(TintButtonStyle(colour: Theme.storage)).disabled(holds).accessibilityIdentifier("movement-remove")
                 if holds {
                     Text("It still holds clips. Move or remove them first.").font(.footnote).foregroundStyle(.secondary).padding(.leading, 4)
                 }
@@ -217,7 +223,7 @@ struct PersonSheet: View {
             Card { Field(title: "Name", prompt: "Name", text: $name, id: "person-name") }
             if id != nil {
                 Button { asking = true } label: { Label("Remove this person", systemImage: "trash") }
-                    .buttonStyle(TintButtonStyle(colour: Theme.warn)).disabled(holds || last).accessibilityIdentifier("person-remove")
+                    .buttonStyle(TintButtonStyle(colour: Theme.storage)).disabled(holds || last).accessibilityIdentifier("person-remove")
                 if holds { Text("This person still has clips. Move or remove them first.").font(.footnote).foregroundStyle(.secondary).padding(.leading, 4) }
                 else if last { Text("The last person stays.").font(.footnote).foregroundStyle(.secondary).padding(.leading, 4) }
             }
@@ -299,10 +305,10 @@ struct OfferedScreen: View {
                 Card { Text("Nothing to look through.").font(.subheadline).foregroundStyle(.secondary) }
             } else {
                 HStack(spacing: Theme.gap) {
-                    Button { keep(offered) } label: { Label("Keep all \(offered.count)", systemImage: "checkmark") }
+                    Button { keep(offered) } label: { Label(offered.count == 1 ? "Keep it" : "Keep all \(offered.count)", systemImage: "checkmark") }
                         .buttonStyle(MainButtonStyle(colour: Theme.storage)).accessibilityIdentifier("offered-keep")
-                    Button { asking = true } label: { Label("Remove all \(offered.count)", systemImage: "trash") }
-                        .buttonStyle(MainButtonStyle(colour: Theme.warn)).disabled(busy).accessibilityIdentifier("offered-remove")
+                    Button { asking = true } label: { Label(offered.count == 1 ? "Remove it" : "Remove all \(offered.count)", systemImage: "trash") }
+                        .buttonStyle(TintButtonStyle(colour: Theme.storage, height: 50)).disabled(busy).accessibilityIdentifier("offered-remove")
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: Theme.gap, alignment: .top)], spacing: Theme.gap) {
                     ForEach(offered) { c in
@@ -338,11 +344,15 @@ struct OfferedScreen: View {
         Task {
             defer { busy = false }
             let videos = ClipRules.videosToRemove(clips, in: store.all)
-            if !videos.isEmpty, !(await Library.shared.remove(videos)) { note = notRemoved; failed = true; return }
-            guard store.removeClips(clips.map(\.id)) else { return }
+            let going = Set(clips.map(\.id))
+            if !videos.isEmpty, !(await Library.shared.remove(videos, others: store.all.liveClips.filter { !going.contains($0.id) })) { note = notRemoved; failed = true; return }
+            let stay = videos.isEmpty ? [] : Library.shared.notFound
+            let gone = clips.filter { !stay.contains($0.id) }
+            guard gone.isEmpty || store.removeClips(gone.map(\.id)) else { return }
             failed = false
-            note = "\(Words.clips(clips.count)) removed."
-            if clips.contains(where: { c in !c.cloudID.isEmpty && !videos.contains { $0.id == c.id } }) { note += " Videos that another clip uses stay in Photos." }
+            note = gone.isEmpty ? "Nothing was removed." : "\(Words.clips(gone.count)) removed."
+            if !stay.isEmpty { note += " \(Words.clips(stay.count)) stayed: the video is not on this device." }
+            if gone.contains(where: { c in !c.cloudID.isEmpty && !videos.contains { $0.id == c.id } }) { note += " Videos that another clip uses stay in Photos." }
         }
     }
 }

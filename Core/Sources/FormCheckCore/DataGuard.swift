@@ -35,10 +35,11 @@ public enum DataGuard {
         func go<T: Record>(_ path: WritableKeyPath<FormCheckData, [T]>) {
             var list = copy[keyPath: path]
             let inCopy = Set(list.map(\.id))
-            for i in list.indices { list[i].meta.modifiedAt = now; if !list[i].isRemoved { back += 1 } }
+            let times = Dictionary(current[keyPath: path].map { ($0.id, $0.meta.modifiedAt) }, uniquingKeysWith: max)
+            for i in list.indices { list[i].meta.modifiedAt = times[list[i].id].map { now.after($0) } ?? now; if !list[i].isRemoved { back += 1 } }
             for var r in current[keyPath: path] where !inCopy.contains(r.id) {
                 if !r.isRemoved { removed += 1; r.meta.deletedAt = now }
-                r.meta.modifiedAt = now
+                r.meta.modifiedAt = now.after(r.meta.modifiedAt)
                 list.append(r)
             }
             out[keyPath: path] = list

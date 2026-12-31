@@ -26,6 +26,7 @@ Film a swim stroke, a golf swing or a run. See it slowly, beside last time, with
 ## 4. Rules
 - "Last time" is the same person's newest own clip of the same movement taken before this one; for the oldest clip it is the nearest newer one. Never a model clip.
 - Without any other own clip, Beside opens with the newest model clip.
+- A video that is not on this device is never removed, and its clip stays on the list.
 - A film is kept in the app's own folder until Photos has taken it. If that fails, or the app is closed in between, the Film page offers it again: Save it or Remove it.
 - A video that has not reached this device says so and offers Try again. Taking a clip off the list asks first.
 - Without a key moment, clips are lined up at the middle of the played part.

@@ -50,9 +50,9 @@ struct FilmScreen: View {
     private var isSaving: Bool { take.phase == .finishing || take.phase == .saving }
     /// Once a take is safe there is nothing left to cancel; one that is not saved is kept, not cancelled.
     private var leaveWord: String {
-        switch take.phase { case .saved: "Done"; case .unsaved: "Close"; case .finishing, .saving: "Saving …"; default: "Cancel" }
+        switch take.phase { case .saved: "Done"; case .unsaved: "Close"; case .finishing, .saving: take.slow ? "Close" : "Saving …"; default: "Cancel" }
     }
-    private var leaveSymbol: String { isSaving ? "hourglass" : leaveWord == "Done" ? "checkmark" : "xmark" }
+    private var leaveSymbol: String { take.slow ? "xmark" : isSaving ? "hourglass" : leaveWord == "Done" ? "checkmark" : "xmark" }
     @State private var askingLeft = false
 
     // MARK: The picture
@@ -67,7 +67,7 @@ struct FilmScreen: View {
         .overlay(alignment: .top) {
             HStack(spacing: 8) {
                 Button { dismiss() } label: { overPicture(leaveWord, leaveSymbol) }
-                    .buttonStyle(.plain).disabled(isSaving).keyboardShortcut(.cancelAction).accessibilityIdentifier("film-cancel")
+                    .buttonStyle(.plain).disabled(isSaving && !take.slow).keyboardShortcut(.cancelAction).accessibilityIdentifier("film-cancel")
                 Spacer(minLength: 0)
                 if take.phase == .idle, showsCamera {
                     Button { take.switchCamera() } label: { overPicture(take.front ? "Use back" : "Use front", "arrow.triangle.2.circlepath.camera") }
@@ -141,7 +141,7 @@ struct FilmScreen: View {
                     .buttonStyle(MainButtonStyle(colour: colour)).accessibilityIdentifier("film-stop")
                 line(stopLine)
             case .finishing, .saving:
-                HStack(spacing: 8) { ProgressView(); Text("Saving into Photos … You can leave this page when it is done.").font(.subheadline).fixedSize(horizontal: false, vertical: true) }
+                HStack(spacing: 8) { ProgressView(); Text(take.slow ? "Photos is slow to answer. You can close this page; saving goes on." : "Saving into Photos … You can leave this page when it is done.").font(.subheadline).fixedSize(horizontal: false, vertical: true) }
                     .frame(minHeight: 50).accessibilityElement(children: .combine).accessibilityIdentifier("film-saving")
             case .saved(let id):
                 HStack(spacing: 6) {
@@ -179,7 +179,9 @@ struct FilmScreen: View {
                     .confirmationDialog("Remove this take?", isPresented: $askingLeft, titleVisibility: .visible) {
                         Button("Remove it", role: .destructive) { take.removeLeft() }
                         Button("Cancel", role: .cancel) {}
-                    } message: { Text("It is not in Photos, so it cannot be brought back.") }
+                    } message: {
+                        Text(take.left.first?.slip?.inPhotos == nil ? "It is not in Photos, so it cannot be brought back." : "Its video is in Photos and stays there.")
+                    }
             }
         }
     }

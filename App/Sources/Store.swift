@@ -581,7 +581,7 @@ final class Store: ObservableObject {
         guard !needsUpdate, let incoming = peek(url), !incoming.isFromNewerVersion else { return false }
         if !data.isEmpty, !writeCopy(named: "Before restore") { return false }
         var restored = DataGuard.restored(copy: incoming, current: data).data
-        for i in restored.clips.indices { restored.clips[i].stampParts() }      // lines, cut and opinion hold as well
+        for i in restored.clips.indices { let c = restored.clips[i]; restored.clips[i].stampParts(over: data.clips.first { $0.id == c.id }) }      // lines, cut and opinion hold as well
         data = restored
         if fileState == .damaged { sharedLoaded = true; setState(.ready) }     // the person chose what the file shall hold
         saveNow()
@@ -654,14 +654,14 @@ final class Store: ObservableObject {
         change { d in
             let now = Date.stamp
             for i in d.clips.indices where ids.contains(d.clips[i].id) && !d.clips[i].isRemoved {
-                d.clips[i].meta.deletedAt = now; d.clips[i].meta.modifiedAt = now
+                d.clips[i].meta.deletedAt = now; d.clips[i].meta.touch(now)
             }
         }
     }
     @discardableResult func saveMovement(_ movement: Movement) -> Bool {
         change { d in
             var m = movement
-            m.meta.modifiedAt = .stamp
+            m.meta.touch()
             Store.hold(&d, movement: m.id)
             if let i = d.movements.firstIndex(where: { $0.id == m.id }) { d.movements[i] = m }
             else { m.order = (FormCheckData.merged(Starter.data(), d).movements.map(\.order).max() ?? -1) + 1; d.movements.append(m) }
@@ -674,13 +674,13 @@ final class Store: ObservableObject {
             Store.hold(&d, movement: id)
             guard let i = d.movements.firstIndex(where: { $0.id == id }) else { return }
             let now = Date.stamp
-            d.movements[i].meta.deletedAt = now; d.movements[i].meta.modifiedAt = now
+            d.movements[i].meta.deletedAt = now; d.movements[i].meta.touch(now)
         }
     }
     @discardableResult func savePerson(_ person: Person) -> Bool {
         change { d in
             var p = person
-            p.meta.modifiedAt = .stamp
+            p.meta.touch()
             Store.hold(&d, person: p.id)
             if let i = d.persons.firstIndex(where: { $0.id == p.id }) { d.persons[i] = p }
             else { p.order = (FormCheckData.merged(Starter.data(), d).persons.map(\.order).max() ?? -1) + 1; d.persons.append(p) }
@@ -693,7 +693,7 @@ final class Store: ObservableObject {
             Store.hold(&d, person: id)
             guard let i = d.persons.firstIndex(where: { $0.id == id }) else { return }
             let now = Date.stamp
-            d.persons[i].meta.deletedAt = now; d.persons[i].meta.modifiedAt = now
+            d.persons[i].meta.deletedAt = now; d.persons[i].meta.touch(now)
         }
     }
 

@@ -136,4 +136,25 @@ final class StoreSafetyTests: XCTestCase {
         XCTAssertEqual(b.movement("mv_driver")?.name, "Driver off the tee")
         XCTAssertEqual(a.livePersons.map(\.name), ["Martin", "Anna"])
     }
+
+    /// The other device's clock runs ahead: a change made after seeing its version still wins.
+    func testAChangeWinsOverAClockThatRunsAhead() {
+        let ahead = Date(timeIntervalSince1970: 2_000_000_030), now = Date(timeIntervalSince1970: 2_000_000_000)
+        var theirs = Clip(id: "c_x", personID: "p_1", movementID: "mv_driver", now: ahead)
+        theirs.note = "theirs"; theirs.trimStart = 1
+        var mine = theirs
+        mine.note = "mine"; mine.trimStart = 2
+        mine.stampChanges(since: theirs, now: now)
+        let out = FormCheckData.merged(FormCheckData(clips: [theirs]), FormCheckData(clips: [mine])).clips[0]
+        XCTAssertEqual(out.note, "mine")
+        XCTAssertEqual(out.trimStart, 2)
+    }
+    func testARestoredCopyWinsOverAClockThatRunsAhead() {
+        let ahead = Date(timeIntervalSince1970: 2_000_000_030), now = Date(timeIntervalSince1970: 2_000_000_000)
+        let old = Clip(id: "c_x", personID: "p_1", movementID: "mv_driver", now: now)
+        var newer = Clip(id: "c_x", personID: "p_1", movementID: "mv_driver", now: ahead)
+        newer.note = "unwanted"
+        let back = DataGuard.restored(copy: FormCheckData(clips: [old]), current: FormCheckData(clips: [newer]), now: now).data
+        XCTAssertEqual(FormCheckData.merged(FormCheckData(clips: [newer]), back).clips[0].note, "")
+    }
 }

@@ -89,13 +89,16 @@ final class Library: ObservableObject {
     }
 
     /// Puts a video file into Photos (album "Form Check") and returns what the clip needs.
-    func add(fileAt url: URL) async throws -> Saved {
+    /// `inPhotos` is told the video's name at once, before the album and the iCloud name are looked after.
+    func add(fileAt url: URL, inPhotos: (String) -> Void = { _ in }) async throws -> Saved {
         guard !Library.offLimits else { throw LibraryError.failed("Photos is not used in the demo.") }
         let now = await askAccess()
         // With "only some videos" the app may still add its own: better a saved take than a lost one.
         guard now == .allowed || now == .limited else { throw LibraryError.noAccess }
         let facts = try await LibraryPhotos.facts(of: AVURLAsset(url: url))
-        let local = try await LibraryPhotos.add(fileAt: url, album: now == .allowed)
+        let local = try await LibraryPhotos.add(fileAt: url, album: false)
+        inPhotos(local)
+        if now == .allowed { await LibraryPhotos.putInAlbum(local) }
         return await saved(local, facts)
     }
 
@@ -195,14 +198,15 @@ final class Library: ObservableObject {
         return image
     }
 
-    /// How many videos the last `remove` could not find on this device. They were NOT removed: they may still be
-    /// in Photos on another device, or on their way here.
-    private(set) var notFound = 0
+    /// The clips whose video the last `remove` could not find on this device. Those videos were NOT removed: they may
+    /// still be in Photos on another device, or on their way here. Their clips stay on the list.
+    private(set) var notFound: Set<String> = []
 
     /// Removes the clips' videos from Photos, as far as this device can find them (Photos asks the person itself).
     /// False only when Photos refused or the person said no; how many were not here is in `notFound`.
-    func remove(_ clips: [Clip]) async -> Bool {
-        notFound = 0
+    /// A video that one of `others` uses stays, also when the two clips know it by different names.
+    func remove(_ clips: [Clip], others: [Clip]) async -> Bool {
+        notFound = []
         let real = clips.filter { $0.sample.isEmpty && !$0.cloudID.isEmpty }
         if real.isEmpty { return true }
         guard !Library.offLimits else { return false }
@@ -210,8 +214,12 @@ final class Library: ObservableObject {
         var assets: [String: PHAsset] = [:]
         for clip in real {
             switch await look(clip.cloudID) {
-            case .asset(let a): assets[a.localIdentifier] = a
-            case .missing: notFound += 1
+            case .asset(let a):
+                if others.contains(where: { $0.cloudID == Library.localMark + a.localIdentifier }) { continue }
+                if clip.cloudID.hasPrefix(Library.localMark), others.contains(where: { !$0.cloudID.hasPrefix(Library.localMark) }),
+                   let cloud = await LibraryPhotos.cloudName(ofLocal: a.localIdentifier), others.contains(where: { $0.cloudID == cloud }) { continue }
+                assets[a.localIdentifier] = a
+            case .missing: notFound.insert(clip.id)
             // Not known to be gone: nothing is removed, so no clip is dropped by mistake.
             case .noAccess, .failed: return false
             }

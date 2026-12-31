@@ -16,6 +16,10 @@ struct ClipScreen: View {
     @State private var tool: MarkKind?
     @State private var colour = 0
     @State private var selected: String?
+    /// On an iPhone the drawing tools take the place of the other buttons, so the video keeps its size.
+    @State private var drawing = false
+    @Environment(\.horizontalSizeClass) private var width
+    private var narrow: Bool { width == .compact }
     @State private var figure = false
     @State private var cutting = false
     /// The cut as it was when "Cut" was opened: Cancel puts it back.
@@ -66,6 +70,7 @@ struct ClipScreen: View {
             player.pause()
             if clip.marksHidden { store.updateClip(id) { $0.marksHidden = false } }
         }
+        .onChange(of: selected) { _, new in if new != nil, !cutting { drawing = true } }
         .onChange(of: [clip.trimStart, clip.trimEnd, cutting ? 1 : 0]) { setRange(clip) }
         .onChange(of: player.isReady) { _, ready in if ready { setRange(clip) } }
         .sheet(isPresented: $opinion) {
@@ -117,11 +122,25 @@ struct ClipScreen: View {
     }
 
     @ViewBuilder private func tools(_ clip: Clip, _ sport: Sport, _ main: Color) -> some View {
-        MarkTools(marks: $marks, tool: $tool, colour: $colour, hidden: Binding(get: { clip.marksHidden }, set: { new in
-            if new { tool = nil; selected = nil }
-            store.updateClip(id) { $0.marksHidden = new }
-        }), selected: $selected)
+        if !narrow || drawing {
+            MarkTools(marks: $marks, tool: $tool, colour: $colour, hidden: Binding(get: { clip.marksHidden }, set: { new in
+                if new { tool = nil; selected = nil }
+                store.updateClip(id) { $0.marksHidden = new }
+            }), selected: $selected)
+        }
+        if narrow && drawing {
+            Button { tool = nil; selected = nil; drawing = false; saveMarks() } label: { Label("Done", systemImage: "checkmark") }
+                .buttonStyle(MainButtonStyle(colour: Theme.marks)).accessibilityIdentifier("clip-lines-done")
+        } else {
+            otherTools(clip, sport, main)
+        }
+    }
+
+    @ViewBuilder private func otherTools(_ clip: Clip, _ sport: Sport, _ main: Color) -> some View {
         HStack(spacing: Theme.gap) {
+            if narrow {
+                PlayerTile(title: "Lines", symbol: "pencil.tip", colour: Theme.marks, id: "clip-lines") { player.pause(); drawing = true }
+            }
             PlayerTile(title: "Figure", symbol: "figure.stand", colour: Theme.figure, on: figure, id: "clip-figure") { figure.toggle() }
             PlayerTile(title: "Star", symbol: clip.star ? "star.fill" : "star", colour: Theme.storage,
                        symbolColour: clip.star ? Color(hex: "F2C230") : nil, id: "clip-star") { store.updateClip(id) { $0.star.toggle() } }

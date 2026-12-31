@@ -6,6 +6,12 @@ import Foundation
 // 🚨 Nothing real ever lives in this repository: every example, test and picture uses invented values.
 
 /// What every record carries.
+public extension Date {
+    /// This time, but always later than `old`: another device's clock may run ahead, and a change made after
+    /// seeing its version must still win over it.
+    func after(_ old: Date) -> Date { self > old ? self : old.addingTimeInterval(0.002).toMillisecond }
+}
+
 public struct Meta: Codable, Equatable, Sendable {
     public var createdAt: Date
     public var modifiedAt: Date
@@ -19,7 +25,7 @@ public struct Meta: Codable, Equatable, Sendable {
         modifiedAt = try c.get(.modifiedAt, createdAt)
         deletedAt = try c.opt(.deletedAt)
     }
-    public mutating func touch(_ now: Date = .stamp) { modifiedAt = now }
+    public mutating func touch(_ now: Date = .stamp) { modifiedAt = now.after(modifiedAt) }
 }
 
 /// The three sports, and "Other" for a movement of his own. Each has its own colour (never teal, never red).
@@ -217,15 +223,21 @@ public struct Clip: Record, Sendable {
 
     /// After a change: gives every part that differs from `old` the time `now`, and only those.
     public mutating func stampChanges(since old: Clip, now: Date = .stamp) {
-        if marks != old.marks || marksHidden != old.marksHidden { marksAt = now }
-        if trimStart != old.trimStart || trimEnd != old.trimEnd || moment != old.moment { cutAt = now }
-        if opinion != old.opinion || opinionAt != old.opinionAt { opinionSetAt = now }
+        if marks != old.marks || marksHidden != old.marksHidden { marksAt = now.after(old.marksAt) }
+        if trimStart != old.trimStart || trimEnd != old.trimEnd || moment != old.moment { cutAt = now.after(old.cutAt) }
+        if opinion != old.opinion || opinionAt != old.opinionAt { opinionSetAt = now.after(old.opinionSetAt) }
         var rest = old
         rest.takeMarks(from: self); rest.takeCut(from: self); rest.takeOpinion(from: self)
-        if rest != self { meta.modifiedAt = now }
+        if rest != self { meta.modifiedAt = now.after(old.meta.modifiedAt) }
     }
     /// All three parts get the record's own time (after a copy was put back: the whole clip counts as changed then).
-    public mutating func stampParts() { marksAt = meta.modifiedAt; cutAt = meta.modifiedAt; opinionSetAt = meta.modifiedAt }
+    /// `over` is the version it replaces, so that it wins over every part of that one.
+    public mutating func stampParts(over old: Clip? = nil) {
+        let now = meta.modifiedAt
+        marksAt = old.map { now.after($0.marksAt) } ?? now
+        cutAt = old.map { now.after($0.cutAt) } ?? now
+        opinionSetAt = old.map { now.after($0.opinionSetAt) } ?? now
+    }
 
     /// Two versions of one clip: the newer record wins, but each of the three parts comes from the side that changed
     /// it last. A video's iCloud name always wins over a name only one device knows.

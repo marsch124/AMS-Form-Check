@@ -6,7 +6,9 @@ import FormCheckCore
 /// outlives a refused save and even the end of the app.
 enum FilmTakes {
     /// What the take is of; kept beside it as a small file.
-    struct Slip: Codable, Equatable { var personID: String; var movementID: String; var filmedAt: Date }
+    struct Slip: Codable, Equatable { var personID: String; var movementID: String; var filmedAt: Date
+        /// Photos has the video already, under this name; only the entry in Form Check is missing.
+        var inPhotos: String? = nil }
     struct Left: Equatable { var url: URL; var slip: Slip? }
 
     private static var folder: URL {
@@ -68,6 +70,8 @@ final class FilmTake: ObservableObject {
     @Published private(set) var front = false
     /// The pictures a second the camera really films with.
     @Published private(set) var rate = 0
+    /// Photos has not answered for a while: the page may be closed, saving goes on.
+    @Published private(set) var slow = false
     /// One line about the last thing that went wrong, until the next Start.
     @Published private(set) var trouble: String?
     /// Takes from before that never reached Photos.
@@ -306,15 +310,24 @@ final class FilmTake: ObservableObject {
         guard phase != .saving else { return }
         phase = .saving
         keepAwake()
+        let patience = Task { try? await Task.sleep(nanoseconds: 20_000_000_000); if !Task.isCancelled { slow = true } }
         Task {
-            defer { letSleep() }
+            defer { patience.cancel(); slow = false; letSleep() }
             if entry == nil {
                 guard let file else { phase = .idle; return }
                 let of = slip ?? FilmTakes.Slip(personID: personID, movementID: movementID, filmedAt: filmedAt)
                 FilmTake.onItsWay = file
                 defer { FilmTake.onItsWay = nil }
                 do {
-                    let s = try await Library.shared.add(fileAt: file)
+                    let s: Library.Saved
+                    if let there = of.inPhotos, let found = try? await Library.shared.adopt(localIdentifier: there) { s = found }
+                    else {
+                        s = try await Library.shared.add(fileAt: file) { name in
+                            var noted = of; noted.inPhotos = name
+                            slip = noted
+                            FilmTakes.write(noted, for: file)
+                        }
+                    }
                     entry = Clip(personID: of.personID, movementID: of.movementID, cloudID: s.cloudID, takenAt: of.filmedAt, seconds: s.seconds, fps: s.fps)
                     dropFile()
                 } catch {

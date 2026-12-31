@@ -59,7 +59,7 @@ public enum Guide {
             "Details holds the star, what you were working on, and a note.",
         ]),
         Part(id: "marks", title: "Lines", symbol: "pencil.tip", hex: Hex.marks, lines: [
-            "Pick Line, Angle, Circle, Free or Arrow and draw on the picture.",
+            "Pick Line, Angle, Circle, Free or Arrow and draw. On iPhone, press Lines first.",
             "An angle shows its degrees.",
             "Rest your finger at the end of a free line and it turns straight.",
             "Tap a line to move or remove it; Hide puts all lines away.",
@@ -97,7 +97,7 @@ public enum Guide {
         Sign(id: "model", symbol: "person.crop.rectangle.badge.plus", hex: Sport.golf.hex, name: "\"Model\"", meaning: "A professional's or coach's clip, to compare with."),
         Sign(id: "moment", symbol: "flag.fill", hex: Sport.swim.hex, name: "Flag", meaning: "The key moment (impact, foot strike, hand entry) clips are lined up at."),
         Sign(id: "cut", symbol: "scissors", hex: Sport.swim.hex, name: "Scissors", meaning: "Cut: where the clip starts and ends."),
-        Sign(id: "marks", symbol: "angle", hex: Hex.marks, name: "Pink tools", meaning: "Lines you draw on a clip."),
+        Sign(id: "marks", symbol: "pencil.tip", hex: Hex.marks, name: "Pink pen", meaning: "Lines you draw on a clip."),
         Sign(id: "hide", symbol: "eye.slash", hex: Hex.marks, name: "Eye with a line", meaning: "The lines are hidden, not removed."),
         Sign(id: "figure", symbol: "figure.stand", hex: Hex.figure, name: "Olive figure", meaning: "The stick figure is drawn over the body."),
         Sign(id: "beside", symbol: "rectangle.split.2x1", hex: Sport.run.hex, name: "Two boxes", meaning: "Two clips beside each other."),
