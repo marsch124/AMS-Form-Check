@@ -32,5 +32,8 @@ shot 42-clip -look:dark -open:clip
 shot 43-beside -look:light -open:beside
 shot 44-info -look:light -open:clip -sheet:info
 shot 45-settings -look:dark -open:settings
+shot 46-stills -look:light -open:stills
+shot 47-together -look:dark -open:togetheron
+shot 48-guest -look:light -open:guest
 kill $CAF 2>/dev/null || true
 ls "$OUT" | wc -l

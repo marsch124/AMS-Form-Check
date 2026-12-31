@@ -34,7 +34,7 @@ enum Theme {
     static let figure = pair(Guide.Hex.figure, "B7CC4A")
     static let opinion = pair(Guide.Hex.opinion, "D08AE6")
     static let storage = pair(Guide.Hex.storage, "8493A8")
-    static let together = pair(Guide.Hex.together, "D9AC82")
+    static let together = pair(Guide.Hex.together, "B07B45")
     /// Alarms only.
     static let warn = pair(Guide.Hex.alarm, "FF5A4E")
 

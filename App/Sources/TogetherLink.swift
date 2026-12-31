@@ -107,7 +107,7 @@ final class TogetherLink: ObservableObject {
     /// The other person's name, as it stands in this app's list.
     var otherName: String {
         // Whose clips came, not a guess from the order of the names.
-        let count = Dictionary(grouping: guests, by: \.clip.personID).mapValues(\.count)
+        let count = Dictionary(grouping: store?.guests ?? [], by: \.clip.personID).mapValues(\.count)
         guard let most = count.max(by: { ($0.value, $1.key) < ($1.value, $0.key) })?.key else { return "the other person" }
         return store?.all.person(most)?.name ?? "the other person"
     }
