@@ -273,7 +273,7 @@ struct MarkTools: View {
                 HStack(spacing: Theme.gap) { dots; Spacer(minLength: 0); hide.frame(maxWidth: 112) }
                 HStack(spacing: Theme.gap) { undo; remove; removeAll }
             }
-            .frame(maxWidth: 480)
+            .frame(maxWidth: 560)
         }
     }
 

@@ -47,7 +47,7 @@ public enum Guide {
             "\"Add a movement\" makes one of your own.",
         ]),
         Part(id: "film", title: "Film and bring in", symbol: "video.fill", hex: Sport.golf.hex, lines: [
-            "Film counts down, films a few seconds in slow motion and stops by itself.",
+            "On iPhone and iPad, Film counts down, films in slow motion and stops by itself.",
             "\"I press\" lets the person holding the iPhone start and stop.",
             "Each clip is saved in Photos; Form Check only remembers which video it is.",
             "\"Bring in\" takes videos from Photos, or a file from another camera.",

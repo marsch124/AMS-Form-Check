@@ -18,8 +18,8 @@ caffeinate -d -t 300 & CAF=$!
 shot() {
   n=$1; shift
   # Joined arguments (-open:up): a bare word would be taken for a file to open, and no window would show.
-  open -g -n "$APP" --args -ApplePersistenceIgnoreState YES -demo "$@"; sleep 4
-  PID=$(pgrep -n -f "$APP/Contents/MacOS/AMSFormCheck" || true)
+  open -g -n "$APP" --args -ApplePersistenceIgnoreState YES -demo "$@"; sleep 7
+  PID=$(pgrep -n -f "$APP/Contents/MacOS/" || true)
   [ -n "$PID" ] || { echo "not started: $n"; return; }
   # A sheet is its own window: take the biggest id last, so the page and its sheet both get a picture.
   i=0
@@ -28,10 +28,9 @@ shot() {
   kill "$PID" 2>/dev/null || true; sleep 1
 }
 shot 41-home -look:light
-shot 42-up -look:dark -open:up
-shot 43-settings -look:light -open:settings
-shot 44-edit -look:light -sheet:edit
-shot 45-picture -look:dark -sheet:picture
-shot 46-guide -look:dark -open:guide
+shot 42-clip -look:dark -open:clip
+shot 43-beside -look:light -open:beside
+shot 44-info -look:light -open:clip -sheet:info
+shot 45-settings -look:dark -open:settings
 kill $CAF 2>/dev/null || true
 ls "$OUT" | wc -l

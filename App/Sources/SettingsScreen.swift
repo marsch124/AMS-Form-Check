@@ -56,6 +56,7 @@ struct SettingsScreen: View {
     var body: some View {
         let offered = Keep.offered(in: store.all)
         Page {
+            #if os(iOS)
             PartHeading(text: "Filming on this \(Device.word)", colour: film).padding(.leading, 4)
             Card {
                 VStack(alignment: .leading, spacing: Theme.gap) {
@@ -66,6 +67,7 @@ struct SettingsScreen: View {
             }
             Text("240 is the smoothest. When the camera cannot do it, Form Check takes the most it can.")
                 .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4).fixedSize(horizontal: false, vertical: true)
+            #endif
 
             PartHeading(text: "People and movements", colour: Theme.people).padding(.top, 4).padding(.leading, 4)
             NavRow(symbol: "person.2.fill", colour: Theme.people, title: "People", sub: store.all.livePersons.map(\.name).joined(separator: ", "), id: "settings-people") { nav.open(.people) }

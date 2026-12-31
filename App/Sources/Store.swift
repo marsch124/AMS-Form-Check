@@ -764,6 +764,12 @@ final class BackgroundHold {
 
 /// The word for the device the app runs on, for lines like "saved on this iPhone".
 enum Device {
+    /// The Mac shows and compares clips; it does not film.
+    #if os(iOS)
+    static let films = true
+    #else
+    static let films = false
+    #endif
     @MainActor static var word: String {
         #if os(iOS)
         if ProcessInfo.processInfo.isiOSAppOnMac { return "Mac" }

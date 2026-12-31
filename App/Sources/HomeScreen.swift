@@ -42,12 +42,14 @@ struct HomeScreen: View {
                     .padding(.top, 4)
             }
             HStack(spacing: Theme.gap) {
+                #if os(iOS)      // the Mac does not film
                 Menu {
                     ForEach(data.liveMovements) { m in
                         Button { nav.selected = m.id; nav.sheet = .film(m.id) } label: { Label("\(m.knownSport.title): \(m.title)", systemImage: m.knownSport.symbol) }
                     }
                 } label: { Label("Film", systemImage: "video.fill").frame(maxWidth: .infinity, minHeight: 50) }
                     .buttonStyle(MainButtonStyle(colour: Theme.sport(.golf))).accessibilityIdentifier("home-film")
+                #endif
                 Button { nav.sheet = .editMovement(nil) } label: { Label("Add a movement", systemImage: "plus") }
                     .buttonStyle(MainButtonStyle(colour: Theme.people)).accessibilityIdentifier("home-add-movement")
             }
@@ -140,12 +142,14 @@ struct MovementScreen: View {
                 if !nav.wide, let notice = store.storageNotice { NoticeCard(text: notice, alarm: store.storageAlarm, id: "movement-notice") }
                 if nav.wide { PersonSwitchSmall() }
                 HStack(spacing: Theme.gap) {
+                    #if os(iOS)
                     Button { nav.sheet = .film(id) } label: { Label("Film", systemImage: "video.fill") }
                         .buttonStyle(MainButtonStyle(colour: colour)).accessibilityIdentifier("movement-film")
+                    #endif
                     BringInButton(movementID: id, personID: person?.id ?? "p_1")
                 }
                 if own.isEmpty {
-                    Card { Text("No clips of \(m.title) for \(person?.name ?? "you") yet. Film one, or bring one in from Photos or a file.")
+                    Card { Text("No clips of \(m.title) for \(person?.name ?? "you") yet. \(Device.films ? "Film one, or bring" : "Bring") one in from Photos or a file.")
                         .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 } else {
                     grid(own, sport)
