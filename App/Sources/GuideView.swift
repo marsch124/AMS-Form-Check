@@ -2,7 +2,7 @@ import SwiftUI
 import FormCheckCore
 
 /// "How it works": one card per part with a few one-sentence lines, then "Signs in this app".
-/// The words are in FormCheckCore's `Guide`; the pictures are made by Tools/guide-pictures.sh (day and night).
+/// The words are in FormCheckCore's `Guide`; the pictures are made by Tools/guide-pictures.py (day and night).
 struct GuideView: View {
     @Environment(\.colorScheme) private var scheme
 

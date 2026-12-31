@@ -2,7 +2,7 @@ import Foundation
 
 // "How it works" as data, so a test can check it (one short sentence per line, 2–5 lines a part).
 // The screens only draw it. The truth is the code: a line describes only what is on a screen in this version.
-// Each part has one picture of the real screen, "guide-<id>" in the app's assets (made by Tools/guide-pictures.sh).
+// Each part has one picture of the real screen, "guide-<id>" in the app's assets (made by Tools/guide-pictures.py).
 
 public enum Guide {
     public static let appVersion = "0.2"

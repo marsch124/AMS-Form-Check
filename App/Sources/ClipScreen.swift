@@ -17,14 +17,14 @@ struct ClipScreen: View {
     @State private var colour = 0
     @State private var selected: String?
     /// On an iPhone the drawing tools take the place of the other buttons, so the video keeps its size.
-    @State private var drawing = false
+    @State private var drawing = Store.isDemo && LaunchArg.value("-show") == "lines"
     @Environment(\.horizontalSizeClass) private var width
     private var narrow: Bool { width == .compact }
-    @State private var figure = false
+    @State private var figure = Store.isDemo && LaunchArg.value("-show") == "figure"
     @State private var cutting = false
     /// The cut as it was when "Cut" was opened: Cancel puts it back.
     @State private var cutBefore: (start: Double, end: Double) = (0, 0)
-    @State private var opinion = false
+    @State private var opinion = Store.isDemo && LaunchArg.value("-show") == "opinion"
     @State private var onTop = false
     @State private var attempt = 0
 

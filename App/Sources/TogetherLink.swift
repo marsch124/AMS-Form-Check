@@ -27,6 +27,14 @@ final class TogetherLink: ObservableObject {
     @Published private(set) var photosClosed = false
     @Published private(set) var elsewhere = 0
     @Published private(set) var stopping = false
+    /// What came of inviting, joining or stopping; a sync does not wipe it away.
+    @Published private(set) var notice = ""
+    /// Stop was confirmed but could not be finished yet (no internet, the app was closed): nothing is sent any more,
+    /// and it is tried again until it is done.
+    @Published private(set) var leaving = false { didSet { defaults.set(leaving, forKey: "togetherLeaving") } }
+    /// The one who invited sees what became of the invitation.
+    enum Other { case unknown, invited, joined, left }
+    @Published private(set) var other: Other = .unknown
     @Published private(set) var guests: [SharedClip] = []
 
     weak var store: Store?
@@ -44,7 +52,8 @@ final class TogetherLink: ObservableObject {
     var filming = false { didSet { if filming { runner?.cancel() } else if oldValue, role != .none { sync() } } }
     /// Clips that could not be made ready are tried again after ten minutes, not every minute.
     private var tryAgain: [String: Date] = [:]
-    private var joinedAt: Date?
+    private var joinedAt: Date? { get { defaults.object(forKey: "togetherJoined") as? Date } set { defaults.set(newValue, forKey: "togetherJoined") } }
+    private var justJoined: Bool { joinedAt.map { Date().timeIntervalSince($0) < 600 } ?? false }
     private static let zoneName = "Together", type = "SharedClip"
     private nonisolated static var off: Bool { Store.isDemo || Store.isUITesting }
 
@@ -58,6 +67,7 @@ final class TogetherLink: ObservableObject {
         role = Self.off ? .none : Role(rawValue: UserDefaults.standard.string(forKey: "togetherRole") ?? "") ?? .none
         shareURL = Self.off ? nil : UserDefaults.standard.string(forKey: "togetherURL").flatMap(URL.init(string:))
         guard !Self.off else { return }
+        leaving = role != .none && defaults.bool(forKey: "togetherLeaving")
         if role != .none, let d = try? Data(contentsOf: Self.file), let k = try? JSONDecoder.app.decode(Kept.self, from: d), k.role == role.rawValue {
             known = k.known
             token = k.token.flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: CKServerChangeToken.self, from: $0) }
@@ -128,6 +138,7 @@ final class TogetherLink: ObservableObject {
             do {
                 if role == .none { try await findOut() }
                 guard role != .none else { return }
+                if leaving { await end(); return }
                 try await pull()
                 try await push()
                 lastSynced = Date()
@@ -147,7 +158,17 @@ final class TogetherLink: ObservableObject {
         again = false
         await body()
         halted = false
-        if role != .none { sync() }
+        if role != .none, !leaving { sync() }
+    }
+    /// The button: clips that failed are tried at once, not after their pause.
+    func syncNow() { tryAgain = [:]; sync(); Task { await lookWhoIsThere() } }
+
+    func lookWhoIsThere() async {
+        guard !Self.off, role == .owner else { return }
+        let id = CKRecord.ID(recordName: CKRecordNameZoneWideShare, zoneID: zoneID)
+        guard let share = try? await container.privateCloudDatabase.record(for: id) as? CKShare, role == .owner else { return }
+        let them = share.participants.filter { $0.role != .owner }
+        other = them.contains { $0.acceptanceStatus == .accepted } ? .joined : them.contains { $0.acceptanceStatus == .pending } ? .invited : .left
     }
 
     /// The link was made on another device of his: this one finds it by itself.
@@ -171,8 +192,8 @@ final class TogetherLink: ObservableObject {
     }
     private func forget() {
         role = .none; shareURL = nil; known = [:]; token = nil; waiting = 0; waitsForWiFi = false; lastSynced = nil
-        for k in ["togetherRole", "togetherURL", "togetherOwner"] { defaults.removeObject(forKey: k) }
-        photosClosed = false; elsewhere = 0; tryAgain = [:]; joinedAt = nil
+        for k in ["togetherRole", "togetherURL", "togetherOwner", "togetherJoined"] { defaults.removeObject(forKey: k) }
+        photosClosed = false; elsewhere = 0; tryAgain = [:]; leaving = false; other = .unknown
         try? FileManager.default.removeItem(at: Self.folder)
         try? FileManager.default.removeItem(at: Self.videoFile("").deletingLastPathComponent())
         Library.shared.forgetPictures()
@@ -187,8 +208,8 @@ final class TogetherLink: ObservableObject {
             case .zoneNotFound, .userDeletedZone:
                 guard role != .none else { break }
                 // Just joined: iCloud can need a moment until the shared place shows here.
-                if let joinedAt, Date().timeIntervalSince(joinedAt) < 600 { problem = ""; return }
-                forget(); problem = "Sharing was stopped. The clips from the other iPhone are gone from this device; yours are all here."
+                if justJoined { problem = ""; return }
+                forget(); notice = "Sharing was stopped. The clips from the other iPhone are gone from this device; yours are all here."
                 return
             default: break
             }
@@ -366,6 +387,8 @@ final class TogetherLink: ObservableObject {
                 db.add(op)
                 Task { c.resume(with: await withCheckedContinuation { once.wait($0) }) }
             }
+            // Ended or taken back while it was on its way.
+            guard role != .none, !leaving, known[name] != nil else { return .failed("This clip is no longer shared.") }
             guard let from = (record["video"] as? CKAsset)?.fileURL else { return .failed("The video of this clip has not arrived in iCloud yet.") }
             Self.put(from, file)
             guard FileManager.default.fileExists(atPath: file.path) else { return .failed("There is not enough free storage. Free some, then try again.") }
@@ -378,8 +401,8 @@ final class TogetherLink: ObservableObject {
     func invite(_ email: String) async {
         let mail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !Self.off, role == .none, !halted else { return }
-        guard mail.contains("@") else { problem = "Write the Apple email of the other person first."; return }
-        problem = ""
+        guard mail.contains("@") else { notice = "Write the Apple email of the other person first."; return }
+        notice = ""; problem = ""
         await alone { await makeInvitation(mail) }
     }
     private func makeInvitation(_ mail: String) async {
@@ -392,7 +415,7 @@ final class TogetherLink: ObservableObject {
             let own = container.privateCloudDatabase
             let who = try await container.shareParticipant(forEmailAddress: mail)
             who.permission = .readWrite
-            _ = try await own.modifyRecordZones(saving: [CKRecordZone(zoneID: zone)], deleting: [])
+            for one in try await own.modifyRecordZones(saving: [CKRecordZone(zoneID: zone)], deleting: []).saveResults.values { _ = try one.get() }
             let shareID = CKRecord.ID(recordName: CKRecordNameZoneWideShare, zoneID: zone)
             let share = (try? await own.record(for: shareID)) as? CKShare ?? CKShare(recordZoneID: zone)
             share[CKShare.SystemFieldKey.title] = "Form Check clips"
@@ -402,7 +425,7 @@ final class TogetherLink: ObservableObject {
             // Only now is it really shared.
             guard let saved = try r.saveResults[share.recordID]?.get() as? CKShare, let url = saved.url else { throw CKError(.internalError) }
             become(.owner, url: url)
-        } catch { problem = Self.words(error, inviting: true) }
+        } catch { notice = Self.words(error, inviting: true) }
     }
 
     /// The invitation was opened on this device.
@@ -410,14 +433,14 @@ final class TogetherLink: ObservableObject {
         guard !Self.off, invitation.share.recordID.zoneID.zoneName == Self.zoneName else { return }
         // His own invitation, opened on one of his own devices.
         if invitation.participantRole == .owner { sync(); return }
-        problem = ""
+        notice = ""; problem = ""
         await alone { await join(invitation) }
     }
     private func join(_ invitation: CKShare.Metadata) async {
         let owner = invitation.share.recordID.zoneID.ownerName
         // Two links at once would send the clips to where the other one no longer looks.
         if role == .owner || (role == .member && defaults.string(forKey: "togetherOwner") != owner) {
-            problem = "This device already shares clips. Press Stop sharing first, then open the invitation again."
+            notice = "This device already shares clips. Press Stop sharing first, then open the invitation again."
             return
         }
         guard role == .none else { return }
@@ -426,13 +449,13 @@ final class TogetherLink: ObservableObject {
             defaults.set(owner, forKey: "togetherOwner")
             joinedAt = Date()
             become(.member, url: nil)
-        } catch { problem = Self.words(error) }
+        } catch { notice = Self.words(error, later: false) }
     }
 
     /// The owner ends it for both and empties the shared place; the other one leaves it.
     func stop() async {
         guard !Self.off, role != .none, !halted else { return }
-        stopping = true
+        stopping = true; leaving = true; notice = ""; problem = ""
         await alone { await end() }
         stopping = false
     }
@@ -442,19 +465,28 @@ final class TogetherLink: ObservableObject {
         do {
             if role == .member {
                 // The place belongs to the other one: what was put there is taken out before leaving it.
+                // Another device of the same person may still be sending: looked at again until nothing is left.
+                for _ in 0..<5 {
                 try await pull()
                 let mine = known.filter { $0.value.by == role.rawValue }.map { CKRecord.ID(recordName: $0.key, zoneID: zoneID) }
+                if mine.isEmpty { break }
                 for from in stride(from: 0, to: mine.count, by: 200) {
                     let r = try await db.modifyRecords(saving: [], deleting: Array(mine[from..<min(from + 200, mine.count)]), atomically: false)
                     for one in r.deleteResults.values {
                         do { try one.get() } catch let e as CKError where e.code == .unknownItem {}
                     }
                 }
+                }
             }
-            _ = try await db.modifyRecordZones(saving: [], deleting: [zoneID])
-            forget(); problem = ""
-        } catch let e as CKError where e.code == .zoneNotFound || e.code == .userDeletedZone { forget(); problem = "" }
-        catch { problem = Self.words(error) }
+            for one in try await db.modifyRecordZones(saving: [], deleting: [zoneID]).deleteResults.values { try one.get() }
+            forget(); problem = ""; notice = ""
+        } catch {
+            let code = (Self.root(error) as? CKError)?.code
+            if code == .changeTokenExpired { token = nil; known = [:] }
+            // Gone already. Right after joining it may only not show here yet: then it is tried again.
+            if code == .zoneNotFound || code == .userDeletedZone, !(role == .member && justJoined) { forget(); problem = ""; notice = ""; return }
+            notice = "Sharing is not ended yet. Nothing more is sent, and Form Check keeps trying while it is open."
+        }
     }
 
     /// The real reason inside "some of it failed".
@@ -462,13 +494,13 @@ final class TogetherLink: ObservableObject {
         guard let e = error as? CKError, e.code == .partialFailure else { return error }
         return e.partialErrorsByItemID?.values.first { ($0 as? CKError)?.code != .batchRequestFailed } ?? error
     }
-    static func words(_ whole: Error, inviting: Bool = false) -> String {
+    static func words(_ whole: Error, inviting: Bool = false, later: Bool = true) -> String {
         let error = root(whole)
         if case .failed(let why)? = error as? Library.LibraryError { return why }
         if let e = error as? CKError {
             switch e.code {
             case .notAuthenticated: return "Sign in to iCloud on this \(Device.word) first."
-            case .networkUnavailable, .networkFailure, .serviceUnavailable, .requestRateLimited, .zoneBusy: return "iCloud cannot be reached just now. It goes on by itself later."
+            case .networkUnavailable, .networkFailure, .serviceUnavailable, .requestRateLimited, .zoneBusy: return "iCloud cannot be reached just now. " + (later && !inviting ? "It goes on by itself later." : "Try once more later.")
             case .quotaExceeded: return "The iCloud storage of the one who shares is full."
             case .unknownItem where inviting: return "Apple knows nobody with this email. Use the one they sign in to their iPhone with."
             case .invalidArguments, .serverRejectedRequest: return "Apple does not allow sharing for Form Check yet: \(e.localizedDescription)"
@@ -566,7 +598,7 @@ struct TogetherScreen: View {
             } else {
                 Card {
                     VStack(alignment: .leading, spacing: Theme.gap) {
-                        fact("person.2.fill", "Shared with \(link.otherName). \(Words.clips(store.guests.count)) from them.")
+                        fact("person.2.fill", who)
                         fact("arrow.up.circle", sending)
                         if let t = link.lastSynced { fact("clock", "Last looked \(t.formatted(date: .omitted, time: .shortened)).") }
                     }
@@ -574,21 +606,21 @@ struct TogetherScreen: View {
                 Card {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Who uses this \(Device.word)?").font(.subheadline.weight(.semibold))
-                        HStack(spacing: Theme.gap) {
-                            ForEach(store.all.livePersons.prefix(4)) { p in
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: Theme.gap)], spacing: Theme.gap) {
+                            ForEach(store.all.livePersons) { p in
                                 ChoiceButton(title: p.name, symbol: nil, chosen: nav.person(in: store.all)?.id == p.id, colour: Theme.people, id: "together-who-\(p.id)") { nav.personID = p.id }
                             }
                         }
                         Text("New clips here are theirs.").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                if role == .owner, let url = link.shareURL ?? (Store.isDemo ? URL(string: "https://example.com") : nil) {
+                if role == .owner, link.other != .left, !link.leaving, let url = link.shareURL ?? (Store.isDemo ? URL(string: "https://example.com") : nil) {
                     ShareLink(item: url, message: Text("Open this on your iPhone, with Form Check installed, and we see each other's clips.")) {
                         Label("Send the invitation", systemImage: "square.and.arrow.up")
                     }
                     .buttonStyle(MainButtonStyle(colour: colour)).accessibilityIdentifier("together-send")
                 }
-                Button { link.sync() } label: { Label(link.busy ? "Syncing …" : "Sync now", systemImage: "arrow.triangle.2.circlepath") }
+                Button { link.syncNow() } label: { Label(link.busy ? "Syncing …" : "Sync now", systemImage: "arrow.triangle.2.circlepath") }
                     .buttonStyle(TintButtonStyle(colour: colour)).accessibilityIdentifier("together-sync")
                 Button { asking = true } label: { Label(link.stopping ? "Stopping …" : "Stop sharing", systemImage: "person.badge.minus") }
                     .disabled(link.stopping).buttonStyle(TintButtonStyle(colour: Theme.storage)).accessibilityIdentifier("together-stop")
@@ -597,17 +629,27 @@ struct TogetherScreen: View {
                         Button("Cancel", role: .cancel) {}
                     } message: { Text("The other person's clips go from your devices, and yours from theirs. Everybody keeps their own.") }
             }
+            if !link.notice.isEmpty { NoticeCard(text: link.notice, alarm: true, id: "together-notice") }
             if !link.problem.isEmpty { NoticeCard(text: link.problem, alarm: true, id: "together-problem") }
         }
         .navigationTitle("See each other's clips").inlineTitle()
         .tint(colour)
+        .task { await link.lookWhoIsThere() }
         .screenID("together-screen")
     }
+    private var who: String {
+        if role == .owner, store.guests.isEmpty || link.other == .left {
+            if link.other == .left { return "The other person has left. To share again, stop sharing and make a new invitation." }
+            if link.other == .invited { return "The invitation is not opened yet." }
+        }
+        return "Shared with \(link.otherName). \(Words.clips(store.guests.count)) from them."
+    }
     private var sending: String {
+        if link.leaving { return "Nothing more is sent." }
         if link.waitsForWiFi { return "\(Words.clips(link.waiting)) of yours \(link.waiting == 1 ? "waits" : "wait") for Wi-Fi." }
         if link.photosClosed { return "\(Words.clips(link.waiting)) of yours cannot be sent: Form Check may not look into Photos." }
         if link.waiting > 0 { return "\(Words.clips(link.waiting)) of yours still to send." }
-        return link.elsewhere > 0 ? "\(Words.clips(link.elsewhere)) of yours \(link.elsewhere == 1 ? "has its video" : "have their videos") not on this device; another one of yours sends them." : "Yours of the last 3 months, and starred ones, are there."
+        return link.elsewhere > 0 ? "\(Words.clips(link.elsewhere)) of yours \(link.elsewhere == 1 ? "has its video" : "have their videos") not on this device." : "Yours of the last 3 months, and starred ones, are there."
     }
     private func fact(_ symbol: String, _ words: String) -> some View {
         HStack(spacing: 8) {

@@ -14,7 +14,7 @@ public struct SharedClip: Codable, Equatable, Sendable, Identifiable {
     public var cleaned: SharedClip {
         func within(_ v: Double, _ low: Double, _ high: Double) -> Double { v.isFinite ? min(max(v, low), high) : low }
         var out = self
-        let s = within(clip.seconds, 0, 600)
+        let s = within(clip.seconds, 0, 14_400)
         out.clip.seconds = s
         out.clip.fps = within(clip.fps, 0, 1000)
         out.clip.trimStart = within(clip.trimStart, 0, s); out.clip.trimEnd = within(clip.trimEnd, 0, s)
@@ -72,6 +72,18 @@ public enum Together {
         c.seconds = max(0, p.end - p.start)
         c.opinion = ""; c.opinionAt = nil; c.keepUntil = nil
         return SharedClip(clip: c, person: data.persons.first { $0.id == clip.personID }, movement: data.movements.first { $0.id == clip.movementID })
+    }
+
+    /// People and movements his own clips use that only came with the other person's clips. They have to be put on his
+    /// own list, or his clips would belong to nobody once sharing ends.
+    public static func borrowed(by own: FormCheckData, from guests: [SharedClip]) -> (persons: [Person], movements: [Movement]) {
+        let people = Set(own.liveClips.map(\.personID)).subtracting(own.persons.map(\.id)), moves = Set(own.liveClips.map(\.movementID)).subtracting(own.movements.map(\.id))
+        var p: [String: Person] = [:], m: [String: Movement] = [:]
+        for g in guests {
+            if let x = g.person, people.contains(x.id) { p[x.id] = x }
+            if let x = g.movement, moves.contains(x.id) { m[x.id] = x }
+        }
+        return (p.values.sorted { $0.id < $1.id }, m.values.sorted { $0.id < $1.id })
     }
 
     /// The list with the other person's clips in it, for the screens only; it is never written. His own always win.

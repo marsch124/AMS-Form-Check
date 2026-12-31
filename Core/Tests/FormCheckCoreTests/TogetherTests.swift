@@ -18,12 +18,21 @@ final class TogetherTests: XCTestCase {
         XCTAssertEqual(Together.toTakeBack(sent: ["new", "old", "gone", "elsewhere"], in: d, today: today), ["old", "gone"])
     }
 
+    func testAPersonWhoCameWithASharedClipIsKeptForHisOwnClips() {
+        var lisa = FormCheckData.sample(now: today).persons.first ?? Person(id: "x", name: "x")
+        lisa.id = "p_lisa"
+        var mine = clip("mine", days: 1); mine.personID = "p_lisa"
+        let guest = SharedClip(clip: clip("g", days: 1, cloud: "shared:g"), person: lisa, movement: nil)
+        XCTAssertEqual(Together.borrowed(by: FormCheckData(clips: [mine]), from: [guest]).persons.map(\.id), ["p_lisa"])
+        XCTAssertTrue(Together.borrowed(by: FormCheckData(clips: [clip("b", days: 1)]), from: [guest]).persons.isEmpty)
+    }
+
     func testADamagedRecordIsBroughtIntoLimits() {
         var c = clip("a", days: 1)
         c.seconds = 1e300; c.moment = -1e308; c.stills = [1, 2]
         c.marks = [Mark(kind: .angle, points: [1e308, -1e308, 0.5, 0.5, 0, 1])]
         let p = SharedClip(clip: c, person: nil, movement: nil).cleaned.clip
-        XCTAssertEqual(p.seconds, 600); XCTAssertEqual(p.moment, 0); XCTAssertTrue(p.stills.isEmpty)
+        XCTAssertEqual(p.seconds, 14_400); XCTAssertEqual(p.moment, 0); XCTAssertTrue(p.stills.isEmpty)
         XCTAssertEqual(p.marks[0].points, [2, -1, 0.5, 0.5, 0, 1])
     }
 

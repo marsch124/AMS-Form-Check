@@ -62,7 +62,13 @@ struct Place: Equatable {
 final class Store: ObservableObject {
     @Published private(set) var data = FormCheckData() { didSet { allKept = nil } }
     /// The other person's clips (see `TogetherLink`): for the screens only, never written to a file.
-    @Published var guests: [SharedClip] = [] { didSet { allKept = nil } }
+    @Published var guests: [SharedClip] = [] { didSet { allKept = nil; keepBorrowed(oldValue) } }
+    private func keepBorrowed(_ from: [SharedClip]) {
+        guard hasReadSharedFile, !from.isEmpty else { return }
+        let b = Together.borrowed(by: FormCheckData.merged(Starter.data(), data), from: from)
+        for p in b.persons where !data.persons.contains(where: { $0.id == p.id }) { savePerson(p) }
+        for m in b.movements where !data.movements.contains(where: { $0.id == m.id }) { saveMovement(m) }
+    }
     /// `all`, kept until `data` or `guests` changes.
     private var allKept: FormCheckData?
     @Published private(set) var fileState: FileState = .looking
@@ -626,7 +632,7 @@ final class Store: ObservableObject {
             var c = clip
             if let i = d.clips.firstIndex(where: { $0.id == c.id }) { c.stampChanges(since: d.clips[i]); d.clips[i] = c }
             else { c.meta.modifiedAt = .stamp; c.stampParts(); d.clips.append(c) }
-        }
+        } && { keepBorrowed(guests); return true }()
     }
     /// Changes one clip in place; nothing happens when it is gone.
     @discardableResult func updateClip(_ id: String, _ body: (inout Clip) -> Void) -> Bool {

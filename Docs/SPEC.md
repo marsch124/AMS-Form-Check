@@ -59,8 +59,10 @@ Impact is the key moment (else the middle of the played part). The wrists are lo
 - With a clip go its lines, words and notes. Opening one of the other's clips fetches its small video on any connection and keeps it on the device until sharing ends or iOS needs the room.
 - While the Film page is open nothing is sent.
 - A clip that could not be made ready is tried again after ten minutes. A video that is not on this device is left to another device of the same person; the page says so.
-- What comes in is brought into sound limits (length up to 600 s, points inside the picture, 60 lines at most).
-- Stop sharing: the owner removes the zone for both; the other one first takes their own clips out of it, then leaves. The fetched videos and stills go from the device. Everybody keeps their own clips.
+- What comes in is brought into sound limits (length up to 4 hours, points inside the picture, 60 lines at most).
+- Stop sharing: the owner removes the zone for both; the other one first takes their own clips out of it, then leaves. The fetched videos and stills go from the device. Everybody keeps their own clips. A Stop that could not be finished is remembered: nothing more is sent, and it is tried again until it is done.
+- A person or movement that only came with the other's clips is put on one's own list as soon as an own clip uses it.
+- The one who invited sees whether the invitation was opened, and when the other one has left.
 - One link at a time: an invitation opened on a device that already shares is refused with a line saying what to do.
 - Every device of a person finds the link by itself. It looks when the app comes to the front, after a save, and every minute.
 
