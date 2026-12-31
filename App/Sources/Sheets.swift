@@ -1,0 +1,314 @@
+import SwiftUI
+import FormCheckCore
+
+/// Cancel and Save at the top of every page that changes something; on the Mac, Escape is Cancel.
+struct SaveBar: ViewModifier {
+    var title: String
+    var canSave = true
+    var save: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    func body(content: Content) -> some View {
+        NavigationStack {
+            content
+                .navigationTitle(title).inlineTitle()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.accessibilityIdentifier("sheet-cancel") }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") { Keyboard.endEditing(); save() }.fontWeight(.semibold).disabled(!canSave).macProminent()
+                            .accessibilityIdentifier("sheet-save")
+                    }
+                }
+        }
+        .notSavedAlert()
+        .macSheet()
+    }
+}
+
+/// One line of words with its name above it.
+private struct Field: View {
+    var title: String
+    var prompt: String
+    @Binding var text: String
+    var id: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.subheadline.weight(.semibold))
+            TextField(prompt, text: $text).textFieldStyle(.roundedBorder).accessibilityIdentifier(id)
+        }
+    }
+}
+
+/// A clip's details: star, what he was working on, club or pace or place, a note, where it belongs.
+struct ClipInfoSheet: View {
+    var id: String
+    @EnvironmentObject private var store: Store
+    @EnvironmentObject private var nav: Nav
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: Clip?
+    @State private var asking = false
+
+    var body: some View {
+        let data = store.all
+        let sport = data.movement(draft?.movementID ?? "")?.knownSport ?? .other
+        let colour = Theme.sport(sport)
+        Page {
+            if draft != nil {
+                Card {
+                    VStack(alignment: .leading, spacing: Theme.gap) {
+                        Toggle(isOn: bind(\.star)) { Label("Star: a good one, kept for good", systemImage: "star.fill") }
+                            .accessibilityIdentifier("info-star")
+                        Toggle(isOn: bind(\.isModel)) { Label("Model clip: a professional or a coach", systemImage: "person.crop.rectangle.badge.plus") }
+                            .accessibilityIdentifier("info-model")
+                    }
+                }
+                .tint(colour)
+                Card {
+                    VStack(alignment: .leading, spacing: Theme.gap) {
+                        Field(title: "Working on", prompt: "Elbow high", text: bind(\.cue), id: "info-cue")
+                        Field(title: sport.detailWord, prompt: sport == .golf ? "7 iron" : "5:40 per km", text: bind(\.detail), id: "info-detail")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Note").font(.subheadline.weight(.semibold))
+                            TextEditor(text: bind(\.note)).frame(minHeight: 90).scrollContentBackground(.hidden)
+                                .padding(4).background(Theme.page, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .accessibilityIdentifier("info-note")
+                        }
+                    }
+                }
+                Card {
+                    VStack(alignment: .leading, spacing: Theme.gap) {
+                        HStack {
+                            Text("Movement").font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Picker("Movement", selection: bind(\.movementID)) {
+                                ForEach(data.liveMovements) { m in Text("\(m.knownSport.title): \(m.title)").tag(m.id) }
+                            }.labelsHidden().accessibilityIdentifier("info-movement")
+                        }
+                        HStack {
+                            Text("Person").font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Picker("Person", selection: bind(\.personID)) {
+                                ForEach(data.livePersons) { p in Text(p.name).tag(p.id) }
+                            }.labelsHidden().accessibilityIdentifier("info-person")
+                        }
+                        DatePicker("Filmed on", selection: bind(\.takenAt), displayedComponents: .date).font(.subheadline.weight(.semibold))
+                    }
+                }
+                Button { asking = true } label: { Label("Remove this clip", systemImage: "trash") }
+                    .buttonStyle(TintButtonStyle(colour: Theme.warn)).accessibilityIdentifier("info-remove")
+            }
+        }
+        .modifier(SaveBar(title: "Clip details") {
+            guard let draft else { dismiss(); return }
+            if store.saveClip(draft) { dismiss() }
+        })
+        .onAppear { if draft == nil { draft = data.clip(id) } }
+        .confirmationDialog("Remove this clip?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Remove from Form Check only") { remove(fromPhotos: false) }
+            Button("Remove from Photos too", role: .destructive) { remove(fromPhotos: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Its lines and notes go. \"From Photos too\" also takes the video out of Photos; Photos asks you once more.") }
+    }
+
+    private func bind<T>(_ path: WritableKeyPath<Clip, T>) -> Binding<T> {
+        Binding(get: { draft![keyPath: path] }, set: { draft?[keyPath: path] = $0 })
+    }
+    private func remove(fromPhotos: Bool) {
+        guard let clip = store.all.clip(id) else { dismiss(); return }
+        Task {
+            if fromPhotos, !clip.cloudID.isEmpty, !(await Library.shared.remove([clip])) { return }
+            if store.removeClips([id]) {
+                nav.path.removeAll { $0 == .clip(id) || { if case .beside(let a, let b) = $0 { return a == id || b == id }; return false }($0) }
+                dismiss()
+            }
+        }
+    }
+}
+
+/// A movement: its sport and its name.
+struct MovementSheet: View {
+    var id: String?
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var sport = Sport.golf
+    @State private var name = ""
+    @State private var loaded = false
+    @State private var asking = false
+
+    var body: some View {
+        let holds = id.map { i in store.all.liveClips.contains { $0.movementID == i } } ?? false
+        Page {
+            Card {
+                VStack(alignment: .leading, spacing: Theme.gap) {
+                    Text("Sport").font(.subheadline.weight(.semibold))
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: Theme.gap), GridItem(.flexible(), spacing: Theme.gap)], spacing: Theme.gap) {
+                        ForEach(Sport.allCases) { s in
+                            ChoiceButton(title: s.title, symbol: s.symbol, chosen: s == sport, colour: Theme.sport(s), id: "movement-sport-\(s.rawValue)") { sport = s }
+                        }
+                    }
+                    Field(title: "Name", prompt: "Bunker shot", text: $name, id: "movement-name")
+                }
+            }
+            if id != nil {
+                Button { asking = true } label: { Label("Remove this movement", systemImage: "trash") }
+                    .buttonStyle(TintButtonStyle(colour: Theme.warn)).disabled(holds).accessibilityIdentifier("movement-remove")
+                if holds {
+                    Text("It still holds clips. Move or remove them first.").font(.footnote).foregroundStyle(.secondary).padding(.leading, 4)
+                }
+            }
+        }
+        .modifier(SaveBar(title: id == nil ? "New movement" : "Movement", canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty) {
+            var m = id.flatMap { store.all.movement($0) } ?? Movement(sport: sport, name: "")
+            m.sport = sport.rawValue; m.name = name.trimmingCharacters(in: .whitespaces)
+            if store.saveMovement(m) { dismiss() }
+        })
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            if let id, let m = store.all.movement(id) { sport = m.knownSport; name = m.name }
+        }
+        .confirmationDialog("Remove this movement?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { if let id, store.removeMovement(id) { dismiss() } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
+
+/// A person: the name.
+struct PersonSheet: View {
+    var id: String?
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var loaded = false
+    @State private var asking = false
+
+    var body: some View {
+        let holds = id.map { i in store.all.liveClips.contains { $0.personID == i } } ?? false
+        let last = store.all.livePersons.count <= 1
+        Page {
+            Card { Field(title: "Name", prompt: "Name", text: $name, id: "person-name") }
+            if id != nil {
+                Button { asking = true } label: { Label("Remove this person", systemImage: "trash") }
+                    .buttonStyle(TintButtonStyle(colour: Theme.warn)).disabled(holds || last).accessibilityIdentifier("person-remove")
+                if holds { Text("This person still has clips. Move or remove them first.").font(.footnote).foregroundStyle(.secondary).padding(.leading, 4) }
+                else if last { Text("The last person stays.").font(.footnote).foregroundStyle(.secondary).padding(.leading, 4) }
+            }
+        }
+        .modifier(SaveBar(title: id == nil ? "New person" : "Person", canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty) {
+            var p = id.flatMap { store.all.person($0) } ?? Person(name: "")
+            p.name = name.trimmingCharacters(in: .whitespaces)
+            if store.savePerson(p) { dismiss() }
+        })
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            if let id, let p = store.all.person(id) { name = p.name }
+        }
+        .confirmationDialog("Remove this person?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { if let id, store.removePerson(id) { dismiss() } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
+
+/// Settings › People.
+struct PeopleScreen: View {
+    @EnvironmentObject private var store: Store
+    @EnvironmentObject private var nav: Nav
+    var body: some View {
+        Page {
+            ForEach(store.all.livePersons) { p in
+                let n = store.all.liveClips.filter { $0.personID == p.id && !$0.isModel }.count
+                NavRow(symbol: "person.fill", colour: Theme.people, title: p.name, sub: Words.clips(n), id: "people-\(p.id)") { nav.sheet = .editPerson(p.id) }
+            }
+            Button { nav.sheet = .editPerson(nil) } label: { Label("Add a person", systemImage: "plus") }
+                .buttonStyle(MainButtonStyle(colour: Theme.people)).accessibilityIdentifier("people-add")
+        }
+        .navigationTitle("People").inlineTitle().screenID("people-screen")
+    }
+}
+
+/// Settings › Movements.
+struct MovementsScreen: View {
+    @EnvironmentObject private var store: Store
+    @EnvironmentObject private var nav: Nav
+    var body: some View {
+        let data = store.all
+        Page {
+            ForEach(Sport.allCases) { sport in
+                let moves = data.liveMovements.filter { $0.knownSport == sport }
+                if !moves.isEmpty {
+                    SportBar(sport: sport).padding(.top, 4)
+                    ForEach(moves) { m in
+                        let n = data.liveClips.filter { $0.movementID == m.id }.count
+                        NavRow(symbol: sport.symbol, colour: Theme.sport(sport), title: m.title, sub: Words.clips(n), id: "movements-\(m.id)") { nav.sheet = .editMovement(m.id) }
+                    }
+                }
+            }
+            Button { nav.sheet = .editMovement(nil) } label: { Label("Add a movement", systemImage: "plus") }
+                .buttonStyle(MainButtonStyle(colour: Theme.people)).accessibilityIdentifier("movements-add")
+        }
+        .navigationTitle("Movements").inlineTitle().screenID("movements-screen")
+    }
+}
+
+/// Clips without a star that are older than three months: keep them, or remove them (from Photos too).
+struct OfferedScreen: View {
+    @EnvironmentObject private var store: Store
+    @EnvironmentObject private var nav: Nav
+    @State private var asking = false
+    @State private var note = ""
+    @State private var busy = false
+
+    var body: some View {
+        let data = store.all
+        let offered = Keep.offered(in: data)
+        Page(maxWidth: 900) {
+            Text("These clips have no star and are older than 3 months. Nothing goes unless you press Remove.")
+                .font(.subheadline).foregroundStyle(.secondary).padding(.leading, 4).fixedSize(horizontal: false, vertical: true)
+            if offered.isEmpty {
+                Card { Text("Nothing to look through.").font(.subheadline).foregroundStyle(.secondary) }
+            } else {
+                HStack(spacing: Theme.gap) {
+                    Button { keep(offered) } label: { Label("Keep all \(offered.count)", systemImage: "checkmark") }
+                        .buttonStyle(MainButtonStyle(colour: Theme.storage)).accessibilityIdentifier("offered-keep")
+                    Button { asking = true } label: { Label("Remove all \(offered.count)", systemImage: "trash") }
+                        .buttonStyle(MainButtonStyle(colour: Theme.warn)).disabled(busy).accessibilityIdentifier("offered-remove")
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: Theme.gap, alignment: .top)], spacing: Theme.gap) {
+                    ForEach(offered) { c in
+                        VStack(spacing: 4) {
+                            ClipCard(clip: c, sport: data.movement(c.movementID)?.knownSport ?? .other)
+                            Text([data.person(c.personID)?.name, data.movement(c.movementID)?.title].compactMap { $0 }.joined(separator: " · "))
+                                .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                            Button { store.updateClip(c.id) { $0.star = true } } label: { Label("Star it", systemImage: "star") }
+                                .buttonStyle(TintButtonStyle(colour: Theme.storage, height: 36)).accessibilityIdentifier("offered-star-\(c.id)")
+                        }
+                    }
+                }
+            }
+            if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary).padding(.leading, 4).accessibilityIdentifier("offered-note") }
+        }
+        .navigationTitle("Older than 3 months").inlineTitle().screenID("offered-screen")
+        .confirmationDialog("Remove these \(offered.count) clips?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Remove from Form Check and Photos", role: .destructive) { remove(offered) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Their videos go to Photos' Recently Deleted, where they stay 30 days. Photos asks you once more.") }
+    }
+
+    private func keep(_ clips: [Clip]) {
+        let until = Keep.askAgain()
+        for c in clips { store.updateClip(c.id) { $0.keepUntil = until } }
+        note = "Kept. They are offered again in 3 months."
+    }
+    private func remove(_ clips: [Clip]) {
+        busy = true
+        Task {
+            let real = clips.filter { !$0.cloudID.isEmpty }
+            let gone = real.isEmpty ? true : await Library.shared.remove(real)
+            if gone, store.removeClips(clips.map(\.id)) { note = "\(Words.clips(clips.count)) removed." }
+            else if !gone { note = "Nothing was removed." }
+            busy = false
+        }
+    }
+}

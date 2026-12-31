@@ -1,0 +1,11 @@
+*.xcodeproj/
+build/
+.build/
+Core/.build/
+DerivedData/
+.DS_Store
+xcuserdata/
+build-*/
+# His real data never comes here.
+formcheck.json
+formcheck-local.json
