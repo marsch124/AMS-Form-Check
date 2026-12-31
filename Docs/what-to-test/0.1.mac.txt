@@ -1,0 +1,9 @@
+AMS Form Check 0.1: the first version (iPhone, iPad, Mac).
+
+1. Your clips from the iPhone show here once iCloud Photos has brought the videos. The Mac does not film.
+2. Bring in a video from Photos or from a file, for example from an action camera.
+3. Play, step, cut, and draw lines with the mouse.
+4. Beside: last time or a model clip, side by side or on top.
+5. Escape is Cancel on every page where you change something.
+
+Not checked by me: iCloud between two devices, the Photos question on the Mac, and a real opinion.

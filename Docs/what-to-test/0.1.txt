@@ -1,0 +1,13 @@
+AMS Form Check 0.1: the first version (iPhone, iPad, Mac).
+
+1. Tap Driver, then Film. Allow the camera and Photos. Lean the iPhone on something, press Start: it counts down, films and stops by itself.
+2. The clip opens. Play it at a quarter speed, and step one picture at a time.
+3. At impact, press "Set impact here".
+4. Draw a line and an angle. Hide them, show them again.
+5. Press Figure: a stick figure is drawn over your body.
+6. Film a second swing, then press Beside. Try "Side by side" and "On top".
+7. Bring in an older video from Photos.
+8. Opinion needs your key in Settings first. It sends up to 8 still pictures to Claude, only when you press it.
+9. On the iPad the same clip should show. This needs iCloud Photos on both devices.
+
+Not checked by me: the real camera, the stick figure on a real person, a real opinion, and iCloud between two devices.
