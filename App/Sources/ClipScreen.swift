@@ -87,6 +87,7 @@ struct ClipScreen: View {
                         if figure { PlayerFigure(clip: clip, player: player) }
                         if !clip.marksHidden {
                             MarksLayer(marks: $marks, tool: cutting ? nil : tool, colour: colour, selected: $selected).id(clip.id)
+                                .allowsHitTesting(!cutting)
                         }
                     }
                     .frame(width: s.width, height: s.height)

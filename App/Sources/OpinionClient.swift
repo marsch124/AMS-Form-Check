@@ -47,6 +47,19 @@ enum OpinionKey {
     }
 }
 
+/// Whether a question that ended without a usage figure may still have to be paid: it does once it has left the
+/// device whole, unless Anthropic plainly refused it.
+final class OpinionSent: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var whole = false, refused = false
+    var mayCost: Bool { lock.lock(); defer { lock.unlock() }; return whole && !refused }
+    func wasRefused() { lock.lock(); refused = true; lock.unlock() }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        if totalBytesSent >= totalBytesExpectedToSend { lock.lock(); whole = true; lock.unlock() }
+    }
+}
+
 /// Something went wrong, already in plain words for the page.
 struct OpinionProblem: Error { var words: String }
 
@@ -93,7 +106,7 @@ enum OpinionClient {
     }
 
     /// One question, one answer. Nothing is tried twice by itself: each try costs money.
-    static func ask(key: String, pictures: [Picture], question: String) async throws -> Answer {
+    static func ask(key: String, pictures: [Picture], question: String, sent: OpinionSent) async throws -> Answer {
         var content: [[String: Any]] = []
         for (i, p) in pictures.enumerated() {
             content.append(["type": "text", "text": "Picture \(i + 1) of \(pictures.count)"])
@@ -122,7 +135,7 @@ enum OpinionClient {
         defer { session.finishTasksAndInvalidate() }
 
         let data: Data, response: URLResponse
-        do { (data, response) = try await session.data(for: r) } catch let e as URLError {
+        do { (data, response) = try await session.data(for: r, delegate: sent) } catch let e as URLError {
             switch e.code {
             case .cancelled: throw CancellationError()
             case .timedOut: throw OpinionProblem(words: "Claude took too long to answer. Try again.")
@@ -132,6 +145,8 @@ enum OpinionClient {
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
+            // A refusal costs nothing. After 500 and 504 Claude may have worked already.
+            if status != 500, status != 504 { sent.wasRefused() }
             let code = (try? JSONDecoder().decode(Refused.self, from: data))?.error.details?.error_code
             throw OpinionProblem(words: OpinionRules.problemWords(status: status, code: code))
         }

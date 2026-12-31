@@ -2,6 +2,44 @@ import SwiftUI
 import AVFoundation
 import FormCheckCore
 
+/// Whole takes that are not in Photos yet. They wait in a folder of their own that nothing empties, so a take
+/// outlives a refused save and even the end of the app.
+enum FilmTakes {
+    /// What the take is of; kept beside it as a small file.
+    struct Slip: Codable, Equatable { var personID: String; var movementID: String; var filmedAt: Date }
+    struct Left: Equatable { var url: URL; var slip: Slip? }
+
+    private static var folder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Takes")
+    }
+    private static func slipFile(_ take: URL) -> URL { take.deletingPathExtension().appendingPathExtension("json") }
+
+    /// Moves a finished film here; where it could not be moved, it is used from where it lies.
+    static func keep(_ url: URL) -> URL {
+        let to = folder.appendingPathComponent(url.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: url, to: to)
+            return to
+        } catch { return url }
+    }
+    static func write(_ slip: Slip, for take: URL) {
+        if let data = try? JSONEncoder().encode(slip) { try? data.write(to: slipFile(take), options: .atomic) }
+    }
+    static func remove(_ take: URL) {
+        try? FileManager.default.removeItem(at: take)
+        try? FileManager.default.removeItem(at: slipFile(take))
+    }
+    /// The takes that are still waiting, oldest first.
+    static func left() -> [Left] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        func made(_ url: URL) -> Date { (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast }
+        return files.filter { $0.pathExtension == "mov" }.sorted { made($0) < made($1) }.map { url in
+            Left(url: url, slip: (try? Data(contentsOf: slipFile(url))).flatMap { try? JSONDecoder().decode(Slip.self, from: $0) })
+        }
+    }
+}
+
 /// One visit to the Film page: the camera, the countdown, the take, and saving it.
 @MainActor
 final class FilmTake: ObservableObject {
@@ -32,6 +70,8 @@ final class FilmTake: ObservableObject {
     @Published private(set) var rate = 0
     /// One line about the last thing that went wrong, until the next Start.
     @Published private(set) var trouble: String?
+    /// Takes from before that never reached Photos.
+    @Published private(set) var left: [FilmTakes.Left] = []
 
     /// The demo shows a drawn picture instead of the camera and "films" a drawn sample.
     let pretend = Store.isDemo
@@ -58,6 +98,16 @@ final class FilmTake: ObservableObject {
     private var stopSoon = false
     private var file: URL?
     private var filmedAt = Date()
+    /// Whose clip of what the take in hand is; an old take may be of something else than this page.
+    private var slip: FilmTakes.Slip?
+    /// Filming has ended as he wanted, but the camera has not handed over the film yet: it must not be thrown away.
+    private var owed = false
+    /// Time to finish saving when the app leaves the screen.
+    private var hold: BackgroundHold?
+    /// The take that is going into Photos right now, so a new page does not offer it once more.
+    private static var onItsWay: URL?
+    private func keepAwake() { if hold == nil { hold = BackgroundHold("Save a take") } }
+    private func letSleep() { hold?.end(); hold = nil }
     /// The video is in Photos already, only Form Check's own entry is missing.
     private var entry: Clip?
 
@@ -74,9 +124,10 @@ final class FilmTake: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = true
         eye.tell = { [weak self] event in
             if let self { self.heard(event) }
-            else if case .ended(let url, _) = event { try? FileManager.default.removeItem(at: url) }
+            else if case .ended(let url, _) = event { FilmTakes.remove(url) }
         }
         FilmCamera.sweep()
+        if !busy { left = FilmTakes.left().filter { $0.url != file && $0.url != FilmTake.onItsWay } }
         Task {
             let allowed = AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined
                 ? await AVCaptureDevice.requestAccess(for: .video) : AVCaptureDevice.authorizationStatus(for: .video) == .authorized
@@ -89,18 +140,21 @@ final class FilmTake: ObservableObject {
         }
         #endif
     }
-    /// The page is closing: a take that is being filmed is thrown away, one that is being saved is still saved.
+    /// The page is closing: a take that is being filmed is thrown away. One that is being saved is still saved, and
+    /// one that could not be saved waits in `FilmTakes` for the next visit.
     func leave() {
         gone = true
         clock?.cancel(); guardian?.cancel()
         #if os(iOS)
         if FilmTake.hasCamera {
             UIApplication.shared.isIdleTimerDisabled = false
+            // The film is still to come: this object stays until it is there and saved.
+            if owed { eye.tell = { self.heard($0) } }
             eye.close()
             sounds.close()
         }
         #endif
-        if case .unsaved = phase { dropFile() }
+        if phase != .finishing, phase != .saving { letSleep() }
     }
     func switchCamera() {
         guard phase == .idle, FilmTake.hasCamera else { front.toggle(); return }
@@ -114,6 +168,8 @@ final class FilmTake: ObservableObject {
     /// Another app came to the front: a countdown must not run on unseen.
     func wentAway() {
         if case .counting = phase { clock?.cancel(); phase = .idle }
+        // iOS ends the film now; it still has to be handed over and saved.
+        if case .filming = phase, !pretend { keepAwake() }
     }
 
     // MARK: A take
@@ -138,6 +194,7 @@ final class FilmTake: ObservableObject {
 
     private func begin() {
         phase = .starting
+        owed = false
         filmedAt = Date()
         if pretend { began(); return }
         #if os(iOS)
@@ -179,6 +236,8 @@ final class FilmTake: ObservableObject {
         phase = .finishing
         if pretend { sounds.play(.end); savePretend(); return }
         #if os(iOS)
+        owed = true
+        keepAwake()
         // At the set length the camera ends by itself; a moment later it is told to, in case it did not.
         eye.stop()
         watch(10, "The camera did not hand over the film.")
@@ -193,6 +252,7 @@ final class FilmTake: ObservableObject {
             if Task.isCancelled || gone { return }
             clock?.cancel()
             phase = .idle
+            letSleep()
             trouble = words + " Try once more."
             #if os(iOS)
             camera = .starting
@@ -212,20 +272,28 @@ final class FilmTake: ObservableObject {
         case .problem(let words):
             camera = .problem(words)
             guardian?.cancel(); clock?.cancel()
-            if busy, phase != .saving { phase = .idle }
+            if busy, phase != .saving { phase = .idle; letSleep() }
         case .began: began()
         case .ended(let url, let error):
             guardian?.cancel(); clock?.cancel()
-            // Closed in the middle, or handed over after the page had given up on it: not a take to keep.
+            let wanted = owed
+            owed = false
+            if gone { eye.tell = nil }
+            // Closed in the middle: not a take to keep.
             let expected: Bool = switch phase { case .starting, .filming, .finishing: true; default: false }
-            guard !gone, expected else { try? FileManager.default.removeItem(at: url); return }
-            sounds.play(.end)
+            guard wanted || (!gone && expected) else { FilmTakes.remove(url); letSleep(); return }
             if let error {
-                try? FileManager.default.removeItem(at: url)
-                phase = .idle; trouble = error
+                FilmTakes.remove(url)
+                if expected { phase = .idle; trouble = error }
+                letSleep()
                 return
             }
-            file = url
+            let new = FilmTakes.Slip(personID: personID, movementID: movementID, filmedAt: filmedAt)
+            FilmTakes.write(new, for: url)
+            // Handed over after the page had given up on it: it is offered, not lost.
+            guard expected else { left = FilmTakes.left(); letSleep(); return }
+            if !gone { sounds.play(.end) }
+            file = url; slip = new
             save()
         }
     }
@@ -233,19 +301,24 @@ final class FilmTake: ObservableObject {
 
     // MARK: Saving
 
-    /// Into Photos, then into Form Check. Until both are done the file stays, so nothing filmed is lost on the way.
+    /// Into Photos, then into Form Check. Until Photos has it the file stays, so nothing filmed is lost on the way.
     func save() {
+        guard phase != .saving else { return }
         phase = .saving
+        keepAwake()
         Task {
+            defer { letSleep() }
             if entry == nil {
                 guard let file else { phase = .idle; return }
+                let of = slip ?? FilmTakes.Slip(personID: personID, movementID: movementID, filmedAt: filmedAt)
+                FilmTake.onItsWay = file
+                defer { FilmTake.onItsWay = nil }
                 do {
                     let s = try await Library.shared.add(fileAt: file)
-                    entry = Clip(personID: personID, movementID: movementID, cloudID: s.cloudID, takenAt: filmedAt, seconds: s.seconds, fps: s.fps)
+                    entry = Clip(personID: of.personID, movementID: of.movementID, cloudID: s.cloudID, takenAt: of.filmedAt, seconds: s.seconds, fps: s.fps)
                     dropFile()
                 } catch {
-                    phase = .unsaved(Library.shared.words(for: error))
-                    if gone { dropFile() }
+                    phase = .unsaved("This take is not saved yet. \(Library.shared.words(for: error)) It is kept: if you close this page, Film offers it again next time.")
                     return
                 }
             }
@@ -255,7 +328,7 @@ final class FilmTake: ObservableObject {
     private func keepEntry() {
         guard let clip = entry else { return }
         guard let store, store.saveClip(clip) else {
-            phase = .unsaved("The video is in Photos, but Form Check could not put it on its list.")
+            phase = .unsaved("The video is in Photos, but Form Check could not put it on its list. If you close this page, get it with \"Bring in\", From Photos.")
             return
         }
         entry = nil
@@ -268,11 +341,40 @@ final class FilmTake: ObservableObject {
         keepEntry()
     }
     private func dropFile() {
-        if let file { try? FileManager.default.removeItem(at: file) }
-        file = nil
+        if let file { FilmTakes.remove(file) }
+        file = nil; slip = nil
     }
     func another() {
-        dropFile(); entry = nil; trouble = nil; phase = .idle
+        entry = nil; trouble = nil; phase = .idle
+    }
+
+    // MARK: A take from before
+
+    /// "Driver, 31 Dec 14:32" for the oldest one, which is the one the buttons are about.
+    var leftWords: String {
+        guard let first = left.first else { return "" }
+        let count = left.count == 1 ? "1 take was not saved last time" : "\(left.count) takes were not saved last time. The oldest"
+        guard let s = first.slip else { return left.count == 1 ? count + "." : "\(left.count) takes were not saved last time. The oldest comes first." }
+        let title = store?.all.movement(s.movementID)?.title ?? "Movement"
+        return "\(count): \(title), \(Words.day(s.filmedAt)) \(s.filmedAt.formatted(date: .omitted, time: .shortened))."
+    }
+    func saveLeft() {
+        guard phase == .idle, !left.isEmpty else { return }
+        let first = left.removeFirst()
+        let made = (try? first.url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
+        var s = first.slip ?? FilmTakes.Slip(personID: personID, movementID: movementID, filmedAt: made)
+        // Its movement or person was removed meanwhile: it goes where he is now.
+        if let data = store?.all {
+            if data.movement(s.movementID) == nil { s.movementID = movementID }
+            if data.person(s.personID) == nil { s.personID = personID }
+        }
+        trouble = nil
+        file = first.url; slip = s
+        save()
+    }
+    func removeLeft() {
+        guard phase == .idle, !left.isEmpty else { return }
+        FilmTakes.remove(left.removeFirst().url)
     }
 
     static func sample(for sport: Sport) -> String {

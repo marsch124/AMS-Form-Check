@@ -85,6 +85,11 @@ public enum OpinionRules {
     public static var mostForOne: Double { cost(input: maxPictures * 800 + 3000, output: maxTokens) }
     public static func fits(spent: Double, limit: Int) -> Bool { spent + mostForOne <= Double(limit) }
 
+    /// The small print when a question went out but no answer said what it cost (cancelled, too slow, broken off).
+    public static func guessedWords(_ dollars: Double) -> String {
+        "\(money(dollars)) was counted without an answer: counted as the most one question can cost."
+    }
+
     public static let limits = [2, 5, 10]
     public static let usualLimit = 5
 

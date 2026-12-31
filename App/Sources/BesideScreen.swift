@@ -167,7 +167,7 @@ struct BesideScreen: View {
                 }
             }
             lineUp(clip, other, sport, main)
-        } else {
+        } else if !ClipRules.clips(in: store.all, person: clip.personID, movement: clip.movementID).contains(where: { $0.id != clip.id && !$0.isModel }) {
             Text("There is no other clip of this movement yet. Film one more, or mark a clip as a model clip in its Details.")
                 .font(.subheadline).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("beside-none")

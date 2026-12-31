@@ -35,9 +35,21 @@ public enum ClipRules {
                 && ($0.takenAt, $0.id) < (clip.takenAt, clip.id)
         }.max { ($0.takenAt, $0.id) < ($1.takenAt, $1.id) }
     }
-    /// What "Beside" opens with: last time, else the newest model clip, else nothing.
+    /// What "Beside" opens with: last time; for the oldest clip the nearest newer own one; else the newest model
+    /// clip; else nothing.
     public static func partner(for clip: Clip, in data: FormCheckData) -> Clip? {
-        lastTime(before: clip, in: data) ?? models(in: data, movement: clip.movementID).first { $0.id != clip.id }
+        lastTime(before: clip, in: data) ?? nextOwn(after: clip, in: data) ?? models(in: data, movement: clip.movementID).first { $0.id != clip.id }
+    }
+    private static func nextOwn(after clip: Clip, in data: FormCheckData) -> Clip? {
+        clips(in: data, person: clip.personID, movement: clip.movementID)
+            .last { !$0.isModel && ($0.takenAt, $0.id) > (clip.takenAt, clip.id) }
+    }
+    /// Of the clips about to be removed: those whose video may go from Photos too. A video that a clip outside the
+    /// removed ones still uses stays.
+    public static func videosToRemove(_ clips: [Clip], in data: FormCheckData) -> [Clip] {
+        let going = Set(clips.map(\.id))
+        let used = Set(data.liveClips.filter { !going.contains($0.id) }.map(\.cloudID))
+        return clips.filter { !$0.cloudID.isEmpty && !used.contains($0.cloudID) }
     }
     /// How many clips, and the newest day, for a movement row.
     public static func summary(in data: FormCheckData, person: String, movement: String) -> (count: Int, newest: Date?) {
@@ -86,12 +98,12 @@ public enum Beside {
 /// "Starred ones for good; the rest are offered for removal after 3 months."
 public enum Keep {
     public static let months = 3
-    /// Clips that are offered for removal today: not starred, not a model, older than three months, and not
-    /// answered with "Keep" in the last three months. Oldest first.
+    /// Clips that are offered for removal today: not starred, not a model, filmed AND added more than three months
+    /// ago (an old video brought in today is not offered), and not answered with "Keep" in the last three months. Oldest first.
     public static func offered(in data: FormCheckData, today: Date = Date(), calendar: Calendar = .current) -> [Clip] {
         guard let limit = calendar.date(byAdding: .month, value: -months, to: today) else { return [] }
         return data.liveClips.filter { c in
-            !c.star && !c.isModel && c.takenAt < limit && (c.keepUntil.map { $0 <= today } ?? true)
+            !c.star && !c.isModel && max(c.takenAt, c.meta.createdAt) < limit && (c.keepUntil.map { $0 <= today } ?? true)
         }.sorted { ($0.takenAt, $0.id) < ($1.takenAt, $1.id) }
     }
     /// "Keep" was answered today: ask again in three months.

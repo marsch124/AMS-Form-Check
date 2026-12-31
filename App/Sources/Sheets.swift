@@ -38,6 +38,8 @@ private struct Field: View {
     }
 }
 
+private let notRemoved = "Photos did not remove the videos. Nothing was taken off the list."
+
 /// A clip's details: star, what he was working on, club or pace or place, a note, where it belongs.
 struct ClipInfoSheet: View {
     var id: String
@@ -45,12 +47,18 @@ struct ClipInfoSheet: View {
     @EnvironmentObject private var nav: Nav
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Clip?
+    /// The clip as it was when the page opened: only what was changed here is saved.
+    @State private var opened: Clip?
     @State private var asking = false
+    @State private var gone = false
+    @State private var busy = false
+    @State private var problem = ""
 
     var body: some View {
         let data = store.all
         let sport = data.movement(draft?.movementID ?? "")?.knownSport ?? .other
         let colour = Theme.sport(sport)
+        let shared = data.clip(id).map { !$0.cloudID.isEmpty && ClipRules.videosToRemove([$0], in: data).isEmpty } ?? false
         Page {
             if draft != nil {
                 Card {
@@ -94,28 +102,48 @@ struct ClipInfoSheet: View {
                     }
                 }
                 Button { asking = true } label: { Label("Remove this clip", systemImage: "trash") }
-                    .buttonStyle(TintButtonStyle(colour: Theme.warn)).accessibilityIdentifier("info-remove")
+                    .buttonStyle(TintButtonStyle(colour: Theme.warn)).disabled(busy).accessibilityIdentifier("info-remove")
+                if !problem.isEmpty { NoticeCard(text: problem, alarm: true, id: "info-problem") }
             }
         }
+        .alert("This clip was removed on another device.", isPresented: $gone) { Button("OK", role: .cancel) { dismiss() } }
         .modifier(SaveBar(title: "Clip details") {
-            guard let draft else { dismiss(); return }
-            if store.saveClip(draft) { dismiss() }
+            save()
         })
-        .onAppear { if draft == nil { draft = data.clip(id) } }
+        .onAppear { if draft == nil { draft = data.clip(id); opened = draft } }
         .confirmationDialog("Remove this clip?", isPresented: $asking, titleVisibility: .visible) {
             Button("Remove from Form Check only") { remove(fromPhotos: false) }
-            Button("Remove from Photos too", role: .destructive) { remove(fromPhotos: true) }
+            if !shared { Button("Remove from Photos too", role: .destructive) { remove(fromPhotos: true) } }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Its lines and notes go. \"From Photos too\" also takes the video out of Photos; Photos asks you once more.") }
+        } message: {
+            Text(shared ? "Its lines and notes go. The video stays in Photos: another clip uses it."
+                 : "Its lines and notes go. \"From Photos too\" also takes the video out of Photos; Photos asks you once more.")
+        }
     }
 
     private func bind<T>(_ path: WritableKeyPath<Clip, T>) -> Binding<T> {
         Binding(get: { draft![keyPath: path] }, set: { draft?[keyPath: path] = $0 })
     }
+    /// Only what was changed on this page: lines, cut or opinion that arrived meanwhile stay.
+    private func save() {
+        guard let draft, let opened else { dismiss(); return }
+        guard store.all.clip(id) != nil else { gone = true; return }
+        let saved = store.updateClip(id) { c in
+            func put<T: Equatable>(_ path: WritableKeyPath<Clip, T>) { if draft[keyPath: path] != opened[keyPath: path] { c[keyPath: path] = draft[keyPath: path] } }
+            put(\.star); put(\.isModel); put(\.cue); put(\.detail); put(\.note); put(\.movementID); put(\.personID); put(\.takenAt)
+        }
+        if saved { dismiss() }
+    }
     private func remove(fromPhotos: Bool) {
-        guard let clip = store.all.clip(id) else { dismiss(); return }
+        guard let clip = store.all.clip(id) else { gone = true; return }
+        // Asked before any video goes: a list that cannot be changed now must not lose its videos.
+        guard !busy, !store.refusesChanges() else { return }
+        problem = ""
+        busy = true
         Task {
-            if fromPhotos, !clip.cloudID.isEmpty, !(await Library.shared.remove([clip])) { return }
+            defer { busy = false }
+            let videos = fromPhotos ? ClipRules.videosToRemove([clip], in: store.all) : []
+            if !videos.isEmpty, !(await Library.shared.remove(videos)) { problem = notRemoved; return }
             if store.removeClips([id]) {
                 nav.path.removeAll { $0 == .clip(id) || { if case .beside(let a, let b) = $0 { return a == id || b == id }; return false }($0) }
                 dismiss()
@@ -258,6 +286,7 @@ struct OfferedScreen: View {
     @EnvironmentObject private var nav: Nav
     @State private var asking = false
     @State private var note = ""
+    @State private var failed = false
     @State private var busy = false
 
     var body: some View {
@@ -287,7 +316,8 @@ struct OfferedScreen: View {
                     }
                 }
             }
-            if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary).padding(.leading, 4).accessibilityIdentifier("offered-note") }
+            if failed, !note.isEmpty { NoticeCard(text: note, alarm: true, id: "offered-note") }
+            else if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary).padding(.leading, 4).accessibilityIdentifier("offered-note") }
         }
         .navigationTitle("Older than 3 months").inlineTitle().screenID("offered-screen")
         .confirmationDialog("Remove these \(offered.count) clips?", isPresented: $asking, titleVisibility: .visible) {
@@ -298,17 +328,21 @@ struct OfferedScreen: View {
 
     private func keep(_ clips: [Clip]) {
         let until = Keep.askAgain()
-        for c in clips { store.updateClip(c.id) { $0.keepUntil = until } }
-        note = "Kept. They are offered again in 3 months."
+        if store.updateClips(clips.map(\.id), { $0.keepUntil = until }) { note = "Kept. They are offered again in 3 months."; failed = false }
     }
     private func remove(_ clips: [Clip]) {
+        // Asked before any video goes: a list that cannot be changed now must not lose its videos.
+        guard !busy, !store.refusesChanges() else { return }
+        note = ""
         busy = true
         Task {
-            let real = clips.filter { !$0.cloudID.isEmpty }
-            let gone = real.isEmpty ? true : await Library.shared.remove(real)
-            if gone, store.removeClips(clips.map(\.id)) { note = "\(Words.clips(clips.count)) removed." }
-            else if !gone { note = "Nothing was removed." }
-            busy = false
+            defer { busy = false }
+            let videos = ClipRules.videosToRemove(clips, in: store.all)
+            if !videos.isEmpty, !(await Library.shared.remove(videos)) { note = notRemoved; failed = true; return }
+            guard store.removeClips(clips.map(\.id)) else { return }
+            failed = false
+            note = "\(Words.clips(clips.count)) removed."
+            if clips.contains(where: { c in !c.cloudID.isEmpty && !videos.contains { $0.id == c.id } }) { note += " Videos that another clip uses stay in Photos." }
         }
     }
 }

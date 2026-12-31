@@ -14,6 +14,8 @@ final class OpinionBook: ObservableObject {
     enum KeyState { case none, set, unreadable }
     @Published private(set) var key: KeyState = .none
     @Published private(set) var spent = 0.0
+    /// The part of `spent` that no answer confirmed: questions that went out and ended without one.
+    @Published private(set) var guessed = 0.0
     @Published var limit = OpinionRules.usualLimit {
         didSet { if !Self.pretend { UserDefaults.standard.set(limit, forKey: "opinionLimit") } }
     }
@@ -30,12 +32,21 @@ final class OpinionBook: ObservableObject {
     }
 
     private static var monthName: String { "opinionSpent-" + OpinionRules.monthKey(Date()) }
+    private static var guessedName: String { "opinionGuessed-" + OpinionRules.monthKey(Date()) }
 
     /// Looks again: a key may have come from another device, or a new month begun.
     func refresh() {
         guard !Self.pretend else { return }
         do { key = try OpinionKey.read() == nil ? .none : .set } catch { key = .unreadable }
         spent = UserDefaults.standard.double(forKey: Self.monthName)
+        guessed = UserDefaults.standard.double(forKey: Self.guessedName)
+    }
+    /// A question went out and no answer says what it cost: it counts as the most one can cost.
+    func addMost() {
+        guard !Self.pretend else { return }
+        add(OpinionRules.mostForOne)
+        guessed = UserDefaults.standard.double(forKey: Self.guessedName) + OpinionRules.mostForOne
+        UserDefaults.standard.set(guessed, forKey: Self.guessedName)
     }
     func add(_ dollars: Double) {
         guard !Self.pretend else { return }
@@ -69,6 +80,8 @@ struct OpinionSheet: View {
     @State private var problem = ""
     /// An answer that could not be kept with the clip is still shown: it was paid for.
     @State private var unsaved = ""
+    /// The last question went out and ended without an answer.
+    @State private var counted = false
 
     var body: some View {
         let clip = store.all.clip(clipID)
@@ -97,6 +110,10 @@ struct OpinionSheet: View {
                         .buttonStyle(MainButtonStyle(colour: Theme.opinion)).accessibilityIdentifier("opinion-ask")
                 }
                 if !problem.isEmpty { NoticeCard(text: problem, alarm: true, id: "opinion-problem") }
+                if counted {
+                    Text(OpinionRules.guessedWords(OpinionRules.mostForOne)).font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).padding(.leading, 4).accessibilityIdentifier("opinion-counted")
+                }
                 if !shown.isEmpty {
                     PartHeading(text: heading(clip), colour: Theme.opinion).padding(.top, 4).padding(.leading, 4)
                     Card {
@@ -131,7 +148,7 @@ struct OpinionSheet: View {
 
     private func start() {
         guard !waiting else { return }
-        problem = ""; waiting = true
+        problem = ""; counted = false; waiting = true
         work = Task {
             do { try await ask() } catch let p as OpinionProblem {
                 if !Task.isCancelled { problem = p.words }
@@ -174,7 +191,15 @@ struct OpinionSheet: View {
                                  cue: clip.cue, detail: clip.detail, note: clip.note, isModel: clip.isModel,
                                  measures: zip(points, pictures).map { PoseRules.words(PoseRules.measures($0, aspect: $1.aspect)) },
                                  headLine: PoseRules.headMove(points, aspect: shape).map { PoseRules.words($0) } ?? "")
-        let a = try await OpinionClient.ask(key: key, pictures: pictures, question: OpinionRules.question(facts, pictures: pictures.count))
+        let sent = OpinionSent()
+        let a: OpinionClient.Answer
+        do {
+            a = try await OpinionClient.ask(key: key, pictures: pictures, question: OpinionRules.question(facts, pictures: pictures.count), sent: sent)
+        } catch {
+            // Also after Cancel: Anthropic may have worked on it and charge for it.
+            if sent.mayCost { book.addMost(); counted = true }
+            throw error
+        }
         // Counted first: it is paid for, whatever the answer holds.
         book.add(OpinionRules.cost(input: a.input, output: a.output))
         try Task.checkCancellation()
@@ -244,6 +269,10 @@ struct OpinionSettings: View {
                 }
                 Text(OpinionRules.spentLine(spent: book.spent, limit: book.limit)).font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("opinion-spent")
+                if book.guessed > 0 {
+                    Text(OpinionRules.guessedWords(book.guessed)).font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("opinion-guessed")
+                }
                 Text("The key works on all your devices. Each device has its own limit and counts its own opinions.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

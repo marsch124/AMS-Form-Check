@@ -12,6 +12,8 @@ final class FilmBringIn: ObservableObject {
     @Published var note: String?
 
     var working: Bool { progress != nil }
+    /// Which video is on its way.
+    private var step = 0
 
     /// Gives back the clips that came in (or were here already).
     func bring(_ sources: [Source], movementID: String, personID: String, asModel: Bool, store: Store) async -> [String] {
@@ -19,12 +21,21 @@ final class FilmBringIn: ObservableObject {
         note = nil
         var ids: [String] = [], already = 0, failed = 0, why = ""
         for (i, source) in sources.enumerated() {
-            progress = "Bringing in \(i + 1) of \(sources.count) …"
+            let plain = "Bringing in \(i + 1) of \(sources.count) …"
+            progress = plain
+            step = i
             do {
                 let s: Library.Saved
                 switch source {
-                case .photos(let id): s = try await Library.shared.adopt(localIdentifier: id)
-                case .file(let url): s = try await fromFile(url)
+                case .photos(let id): s = try await Library.shared.adopt(localIdentifier: id) { [weak self] part in
+                    // A late word about the video before must not show on this one.
+                    guard let self, self.working, self.step == i else { return }
+                    let which = sources.count == 1 ? "" : " \(i + 1) of \(sources.count)"
+                    self.progress = part >= 1 ? plain : "Getting the video\(which) from iCloud … \(Int(max(part, 0) * 100)) %"
+                }
+                case .file(let url):
+                    if Self.waitsInCloud(url) { progress = "Getting the file\(sources.count == 1 ? "" : " \(i + 1) of \(sources.count)") from iCloud Drive. A long video takes a while …" }
+                    s = try await fromFile(url) { self.progress = plain }
                 case .unknown: throw Library.LibraryError.failed("Photos did not say which video this is.")
                 }
                 if let old = store.all.liveClips.first(where: { $0.cloudID == s.cloudID && $0.movementID == movementID && $0.isModel == asModel && (asModel || $0.personID == personID) }) {
@@ -51,7 +62,16 @@ final class FilmBringIn: ObservableObject {
         return ids
     }
 
-    private func fromFile(_ url: URL) async throws -> Library.Saved {
+    /// A file in iCloud Drive that is not on this device yet.
+    private static func waitsInCloud(_ url: URL) -> Bool {
+        let open = url.startAccessingSecurityScopedResource()
+        defer { if open { url.stopAccessingSecurityScopedResource() } }
+        guard let v = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]), v.isUbiquitousItem == true else { return false }
+        return v.ubiquitousItemDownloadingStatus == .notDownloaded
+    }
+
+    /// `here` is called when the file is on this device and goes into Photos.
+    private func fromFile(_ url: URL, here: () -> Void) async throws -> Library.Saved {
         let open = url.startAccessingSecurityScopedResource()
         defer { if open { url.stopAccessingSecurityScopedResource() } }
         // A file that is only in iCloud Drive is fetched first.
@@ -67,6 +87,7 @@ final class FilmBringIn: ObservableObject {
         if problem != nil {
             throw Library.LibraryError.failed("The file \"\(url.lastPathComponent)\" could not be opened. If it is in iCloud, check the internet connection.")
         }
+        here()
         return try await Library.shared.add(fileAt: url)
     }
 }

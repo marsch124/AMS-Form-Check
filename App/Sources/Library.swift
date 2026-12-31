@@ -100,7 +100,8 @@ final class Library: ObservableObject {
     }
 
     /// A video that is already in Photos (picked there): nothing is copied, it only joins the album.
-    func adopt(localIdentifier: String) async throws -> Saved {
+    /// `progress` runs 0…1 while a video that is only in iCloud is fetched.
+    func adopt(localIdentifier: String, progress: (@MainActor (Double) -> Void)? = nil) async throws -> Saved {
         guard !Library.offLimits else { throw LibraryError.failed("Photos is not used in the demo.") }
         let now = await askAccess()
         guard now == .allowed || now == .limited else { throw LibraryError.noAccess }
@@ -108,7 +109,7 @@ final class Library: ObservableObject {
             throw now == .limited ? LibraryError.noAccess : LibraryError.failed("Photos could not find this video.")
         }
         guard asset.mediaType == .video else { throw LibraryError.notAVideo }
-        var facts = try await LibraryPhotos.facts(of: LibraryPhotos.video(asset, progress: nil))
+        var facts = try await LibraryPhotos.facts(of: LibraryPhotos.video(asset, progress: progress))
         if let day = asset.creationDate { facts.takenAt = day }
         if now == .allowed { await LibraryPhotos.putInAlbum(localIdentifier) }
         return await saved(localIdentifier, facts)
@@ -194,10 +195,14 @@ final class Library: ObservableObject {
         return image
     }
 
-    /// Removes the clips' videos from Photos (Photos asks the person itself). True when they are gone
-    /// (or were gone already); false when the person said no or it failed.
-    /// A video this device cannot find (removed before, or never arrived here) counts as gone.
+    /// How many videos the last `remove` could not find on this device. They were NOT removed: they may still be
+    /// in Photos on another device, or on their way here.
+    private(set) var notFound = 0
+
+    /// Removes the clips' videos from Photos, as far as this device can find them (Photos asks the person itself).
+    /// False only when Photos refused or the person said no; how many were not here is in `notFound`.
     func remove(_ clips: [Clip]) async -> Bool {
+        notFound = 0
         let real = clips.filter { $0.sample.isEmpty && !$0.cloudID.isEmpty }
         if real.isEmpty { return true }
         guard !Library.offLimits else { return false }
@@ -206,7 +211,7 @@ final class Library: ObservableObject {
         for clip in real {
             switch await look(clip.cloudID) {
             case .asset(let a): assets[a.localIdentifier] = a
-            case .missing: break
+            case .missing: notFound += 1
             // Not known to be gone: nothing is removed, so no clip is dropped by mistake.
             case .noAccess, .failed: return false
             }

@@ -171,6 +171,14 @@ public struct Clip: Record, Sendable {
     public var opinionAt: Date?
     /// "Keep" was answered when the app offered to remove this clip: it is not offered again before this day.
     public var keepUntil: Date?
+    /// Three parts of a clip carry their own time of change, so lines drawn on the iPad and a star set on the iPhone
+    /// both survive: the lines (`marks`, `marksHidden`), the cut (`trimStart`, `trimEnd`, `moment`) and the opinion.
+    /// Everything else goes by `meta.modifiedAt`, which a change to one of the three does NOT raise.
+    public var marksAt: Date
+    public var cutAt: Date
+    public var opinionSetAt: Date
+    /// How the name of a video starts that only this device knows (Photos had no iCloud name for it yet).
+    public static let localMark = "local:"
 
     public init(id: String = newID("c"), personID: String, movementID: String, cloudID: String = "", sample: String = "",
                 takenAt: Date = .stamp, seconds: Double = 0, fps: Double = 0, now: Date = .stamp) {
@@ -178,10 +186,11 @@ public struct Clip: Record, Sendable {
         self.cloudID = cloudID; self.sample = sample; self.takenAt = takenAt.toMillisecond; self.seconds = seconds; self.fps = fps
         trimStart = 0; trimEnd = 0; moment = nil; star = false; note = ""; cue = ""; detail = ""; isModel = false
         marks = []; marksHidden = false; opinion = ""; opinionAt = nil; keepUntil = nil
+        marksAt = now; cutAt = now; opinionSetAt = now
     }
     enum CodingKeys: String, CodingKey {
         case id, meta, personID, movementID, cloudID, sample, takenAt, seconds, fps, trimStart, trimEnd, moment, star, note, cue,
-             detail, isModel, marks, marksHidden, opinion, opinionAt, keepUntil
+             detail, isModel, marks, marksHidden, opinion, opinionAt, keepUntil, marksAt, cutAt, opinionSetAt
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -196,6 +205,37 @@ public struct Clip: Record, Sendable {
         isModel = try c.get(.isModel, false)
         marks = try c.get(.marks, []); marksHidden = try c.get(.marksHidden, false)
         opinion = try c.get(.opinion, ""); opinionAt = try c.opt(.opinionAt); keepUntil = try c.opt(.keepUntil)
+        // Absent: the record's own time.
+        marksAt = try c.get(.marksAt, meta.modifiedAt)
+        cutAt = try c.get(.cutAt, meta.modifiedAt)
+        opinionSetAt = try c.get(.opinionSetAt, meta.modifiedAt)
+    }
+
+    private mutating func takeMarks(from o: Clip) { marks = o.marks; marksHidden = o.marksHidden; marksAt = o.marksAt }
+    private mutating func takeCut(from o: Clip) { trimStart = o.trimStart; trimEnd = o.trimEnd; moment = o.moment; cutAt = o.cutAt }
+    private mutating func takeOpinion(from o: Clip) { opinion = o.opinion; opinionAt = o.opinionAt; opinionSetAt = o.opinionSetAt }
+
+    /// After a change: gives every part that differs from `old` the time `now`, and only those.
+    public mutating func stampChanges(since old: Clip, now: Date = .stamp) {
+        if marks != old.marks || marksHidden != old.marksHidden { marksAt = now }
+        if trimStart != old.trimStart || trimEnd != old.trimEnd || moment != old.moment { cutAt = now }
+        if opinion != old.opinion || opinionAt != old.opinionAt { opinionSetAt = now }
+        var rest = old
+        rest.takeMarks(from: self); rest.takeCut(from: self); rest.takeOpinion(from: self)
+        if rest != self { meta.modifiedAt = now }
+    }
+    /// All three parts get the record's own time (after a copy was put back: the whole clip counts as changed then).
+    public mutating func stampParts() { marksAt = meta.modifiedAt; cutAt = meta.modifiedAt; opinionSetAt = meta.modifiedAt }
+
+    /// Two versions of one clip: the newer record wins, but each of the three parts comes from the side that changed
+    /// it last. A video's iCloud name always wins over a name only one device knows.
+    static func combined(_ winner: Clip, _ other: Clip) -> Clip {
+        var out = winner
+        if other.marksAt > winner.marksAt { out.takeMarks(from: other) }
+        if other.cutAt > winner.cutAt { out.takeCut(from: other) }
+        if other.opinionSetAt > winner.opinionSetAt { out.takeOpinion(from: other) }
+        if winner.cloudID.hasPrefix(localMark), !other.cloudID.isEmpty, !other.cloudID.hasPrefix(localMark) { out.cloudID = other.cloudID }
+        return out
     }
 }
 
@@ -249,13 +289,23 @@ public struct FormCheckData: Codable, Equatable, Sendable {
     public func movement(_ id: String) -> Movement? { movements.first { $0.id == id && !$0.isRemoved } }
     public func clip(_ id: String) -> Clip? { clips.first { $0.id == id && !$0.isRemoved } }
 
-    /// Two copies of the file become one: the newest change of each record wins.
+    /// For the screens only, never written: a movement or person that was removed on one device while another still
+    /// had clips for it stays on show as long as a clip points to it, so no clip is hidden.
+    public var keepingUsed: FormCheckData {
+        var out = self
+        let moves = Set(liveClips.map(\.movementID)), people = Set(liveClips.map(\.personID))
+        for i in out.movements.indices where out.movements[i].isRemoved && moves.contains(out.movements[i].id) { out.movements[i].meta.deletedAt = nil }
+        for i in out.persons.indices where out.persons[i].isRemoved && people.contains(out.persons[i].id) { out.persons[i].meta.deletedAt = nil }
+        return out
+    }
+
+    /// Two copies of the file become one: the newest change of each record wins (a clip: see `Clip.combined`).
     public static func merged(_ a: FormCheckData, _ b: FormCheckData) -> FormCheckData {
         var out = a
         out.format = max(a.format, b.format)
         out.persons = mergeRecords(a.persons, b.persons)
         out.movements = mergeRecords(a.movements, b.movements)
-        out.clips = mergeRecords(a.clips, b.clips)
+        out.clips = mergeRecords(a.clips, b.clips, combine: Clip.combined)
         func both(_ x: [JSONValue], _ y: [JSONValue]) -> [JSONValue] {
             var kept: [JSONValue] = []
             for v in x + y where !kept.contains(v) { kept.append(v) }

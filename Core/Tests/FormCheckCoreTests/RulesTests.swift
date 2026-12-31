@@ -12,7 +12,10 @@ final class RulesTests: XCTestCase {
         let newest = d.clip("c_d1")!
         XCTAssertEqual(ClipRules.lastTime(before: newest, in: d)?.id, "c_d2", "17 days ago, not the model clip and not Anna's")
         XCTAssertNil(ClipRules.lastTime(before: d.clip("c_d4")!, in: d), "the oldest has no last time")
-        XCTAssertEqual(ClipRules.partner(for: d.clip("c_d4")!, in: d)?.id, "c_dm", "then the model clip stands beside it")
+        XCTAssertEqual(ClipRules.partner(for: d.clip("c_d4")!, in: d)?.id, "c_d3", "then the nearest newer own clip stands beside it")
+        var alone = d
+        alone.clips.removeAll { ["c_d1", "c_d2", "c_d3"].contains($0.id) }
+        XCTAssertEqual(ClipRules.partner(for: d.clip("c_d4")!, in: alone)?.id, "c_dm", "no other own clip: the model clip")
         XCTAssertNil(ClipRules.partner(for: d.clip("c_a1")!, in: d), "one clip and no model: nothing to put beside")
     }
 
@@ -55,6 +58,23 @@ final class RulesTests: XCTestCase {
         XCTAssertTrue(Keep.offered(in: d, today: now, calendar: cal).isEmpty, "Keep was answered: quiet for three months")
         let later = cal.date(byAdding: .month, value: 4, to: now)!
         XCTAssertTrue(Keep.offered(in: d, today: later, calendar: cal).contains { $0.id == "c_d4" })
+    }
+
+    func testAnOldVideoBroughtInTodayIsNotOffered() {
+        let old = cal.date(byAdding: .month, value: -8, to: now)!
+        let d = FormCheckData(clips: [Clip(id: "in", personID: "p_1", movementID: "mv_iron", takenAt: old, now: now)])
+        XCTAssertTrue(Keep.offered(in: d, today: now, calendar: cal).isEmpty)
+        XCTAssertEqual(Keep.offered(in: d, today: cal.date(byAdding: .month, value: 4, to: now)!, calendar: cal).count, 1)
+    }
+
+    func testAVideoAnotherClipUsesStays() {
+        let a = Clip(id: "a", personID: "p_1", movementID: "mv_iron", cloudID: "v1"), b = Clip(id: "b", personID: "p_2", movementID: "mv_iron", cloudID: "v1")
+        let c = Clip(id: "c", personID: "p_1", movementID: "mv_iron", cloudID: "v2")
+        var d = FormCheckData(clips: [a, b, c])
+        XCTAssertEqual(ClipRules.videosToRemove([a, c], in: d).map(\.id), ["c"])
+        XCTAssertEqual(ClipRules.videosToRemove([a, b], in: d).map(\.id), ["a", "b"], "both go: the video may go")
+        d.clips[1].meta.deletedAt = now
+        XCTAssertEqual(ClipRules.videosToRemove([a], in: d).map(\.id), ["a"], "a removed clip does not hold it")
     }
 
     func testWords() {

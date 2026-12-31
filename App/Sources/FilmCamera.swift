@@ -170,7 +170,8 @@ final class FilmCamera: NSObject, @unchecked Sendable {
             output.startRecording(to: url, recordingDelegate: self)
         }
     }
-    /// Takes left behind when the app was closed in the middle; a day old, so never one that is still wanted.
+    /// Films broken off when the app was closed in the middle: they cannot be played. (A whole take leaves this
+    /// folder at once, see `FilmTakes`.)
     static func sweep() {
         DispatchQueue.global(qos: .utility).async {
             let fm = FileManager.default
@@ -186,10 +187,10 @@ final class FilmCamera: NSObject, @unchecked Sendable {
 extension FilmCamera: AVCaptureFileOutputRecordingDelegate {
     func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL, from connections: [AVCaptureConnection]) { say(.began) }
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo url: URL, from connections: [AVCaptureConnection], error: Error?) {
-        guard let error else { say(.ended(url, nil)); return }
+        guard let error else { say(.ended(FilmTakes.keep(url), nil)); return }
         let e = error as NSError
         // Stopping at the set length, or by a call, comes as an "error" although the file is whole.
-        if e.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool == true { say(.ended(url, nil)); return }
+        if e.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool == true { say(.ended(FilmTakes.keep(url), nil)); return }
         say(.ended(url, e.domain == AVFoundationErrorDomain && e.code == AVError.diskFull.rawValue
                    ? "The storage is full. Free some, then film again." : "The film was broken off: \(e.localizedDescription)"))
     }

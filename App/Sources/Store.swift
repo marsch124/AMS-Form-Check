@@ -60,7 +60,9 @@ struct Place: Equatable {
 /// runs on `io`, one piece at a time (`Disk`). The results come back to the screen's thread, where the rules decide.
 @MainActor
 final class Store: ObservableObject {
-    @Published private(set) var data = FormCheckData()
+    @Published private(set) var data = FormCheckData() { didSet { allKept = nil } }
+    /// `all`, kept until `data` changes.
+    private var allKept: FormCheckData?
     @Published private(set) var fileState: FileState = .looking
     @Published private(set) var safetyCopies: [URL] = []
     /// Copies iCloud had set aside (two devices wrote at the same moment) that this device merged in.
@@ -282,6 +284,8 @@ final class Store: ObservableObject {
                 }
             } else if r.listKnown || Date().timeIntervalSince(startedLooking) > 45 {
                 // This device HOLDS records and iCloud lists no file: writing them cannot destroy anything.
+                // Nothing is written until iCloud has said what exists (see Disk.write).
+                if !r.listKnown { startedEmpty = true }
                 sharedLoaded = true; setState(.ready)
                 scheduleSave()
             } else {
@@ -360,8 +364,13 @@ final class Store: ObservableObject {
         saveNow()
     }
 
-    /// One plain line for the first screen when something about saving needs saying; nil when all is well.
+    /// The notice is about something that failed: shown in the alarm colour.
+    var storageAlarm: Bool { localProblem != nil || saveProblem != nil }
+
+    /// One plain line for the first screen and a movement's page when something about saving needs saying; nil when all is well.
     var storageNotice: String? {
+        if let localProblem { return localProblem }
+        if let saveProblem { return "Not saved to iCloud yet: \(saveProblem) Your changes are on this \(Device.word) and are tried again." }
         switch fileState {
         case .looking: return lookingLong ? "iCloud has not answered yet. What you change is saved on this \(Device.word) and sent on as soon as it does." : nil
         case .waiting: return "Waiting for iCloud: your data exists but has not been fetched to this device yet. What you change is saved here and sent on as soon as the file can be read."
@@ -571,7 +580,9 @@ final class Store: ObservableObject {
         guard Copies.isOnDevice(url) else { try? FileManager.default.startDownloadingUbiquitousItem(at: url); return false }
         guard !needsUpdate, let incoming = peek(url), !incoming.isFromNewerVersion else { return false }
         if !data.isEmpty, !writeCopy(named: "Before restore") { return false }
-        data = DataGuard.restored(copy: incoming, current: data).data
+        var restored = DataGuard.restored(copy: incoming, current: data).data
+        for i in restored.clips.indices { restored.clips[i].stampParts() }      // lines, cut and opinion hold as well
+        data = restored
         if fileState == .damaged { sharedLoaded = true; setState(.ready) }     // the person chose what the file shall hold
         saveNow()
         return true
@@ -592,7 +603,12 @@ final class Store: ObservableObject {
 
     /// What the screens read: the stored data over the starter list (Martin and Anna, the first movements).
     /// The starter list is never written by itself: a starter record enters the file only when it is changed.
-    var all: FormCheckData { FormCheckData.merged(Starter.data(), data) }
+    var all: FormCheckData {
+        if let allKept { return allKept }
+        let made = FormCheckData.merged(Starter.data(), data).keepingUsed
+        allKept = made
+        return made
+    }
     /// Before a starter record is changed or removed, it is put into the file.
     private static func hold(_ d: inout FormCheckData, person id: String) {
         if !d.persons.contains(where: { $0.id == id }), let p = Starter.data().persons.first(where: { $0.id == id }) { d.persons.append(p) }
@@ -605,18 +621,33 @@ final class Store: ObservableObject {
     @discardableResult func saveClip(_ clip: Clip) -> Bool {
         change { d in
             var c = clip
-            c.meta.modifiedAt = .stamp
-            if let i = d.clips.firstIndex(where: { $0.id == c.id }) { d.clips[i] = c } else { d.clips.append(c) }
+            if let i = d.clips.firstIndex(where: { $0.id == c.id }) { c.stampChanges(since: d.clips[i]); d.clips[i] = c }
+            else { c.meta.modifiedAt = .stamp; c.stampParts(); d.clips.append(c) }
         }
     }
     /// Changes one clip in place; nothing happens when it is gone.
     @discardableResult func updateClip(_ id: String, _ body: (inout Clip) -> Void) -> Bool {
-        change { d in
-            guard let i = d.clips.firstIndex(where: { $0.id == id && !$0.isRemoved }) else { return }
-            let before = d.clips[i]
-            body(&d.clips[i])
-            if d.clips[i] != before { d.clips[i].meta.modifiedAt = .stamp }
+        updateClips([id], body)
+    }
+    /// The same change to several clips, written once.
+    @discardableResult func updateClips(_ ids: [String], _ body: (inout Clip) -> Void) -> Bool {
+        let wanted = Set(ids)
+        return change { d in
+            let now = Date.stamp
+            for i in d.clips.indices where wanted.contains(d.clips[i].id) && !d.clips[i].isRemoved {
+                let before = d.clips[i]
+                body(&d.clips[i])
+                d.clips[i].stampChanges(since: before, now: now)
+            }
         }
+    }
+    /// A video has its iCloud name now. Not stamped as a change: it must not win over what another device really
+    /// changed. (An iCloud name wins over a local one in every merge, see `Clip.combined`.)
+    func setCloudName(_ id: String, _ name: String) {
+        guard !needsUpdate, !name.isEmpty, !name.hasPrefix(Clip.localMark),
+              let i = data.clips.firstIndex(where: { $0.id == id && !$0.isRemoved }), data.clips[i].cloudID.hasPrefix(Clip.localMark) else { return }
+        data.clips[i].cloudID = name
+        scheduleSave()
     }
     /// Takes clips off Form Check's list (the videos in Photos are another matter: see `Library.remove`).
     @discardableResult func removeClips(_ ids: [String]) -> Bool {

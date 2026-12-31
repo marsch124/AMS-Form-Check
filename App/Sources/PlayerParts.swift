@@ -286,6 +286,7 @@ struct PlayerStateView: View {
     var colour: Color
     var again: () -> Void
     var remove: () -> Void
+    @State private var asking = false
 
     var body: some View {
         VStack(spacing: 10) {
@@ -301,8 +302,17 @@ struct PlayerStateView: View {
                 }
             case .missing:
                 sign("video.slash.fill")
-                say("This video is no longer in Photos.")
-                button("Take it off the list", "minus.circle.fill", "player-remove", remove)
+                say("This video is not on this device (yet). It comes through iCloud Photos.")
+                button("Try again", "arrow.clockwise", "player-again", again)
+                Button { asking = true } label: {
+                    Text("Take it off the list").font(.subheadline).underline().foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 12).frame(minHeight: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("player-remove")
+                .confirmationDialog("Take this clip off the list?", isPresented: $asking, titleVisibility: .visible) {
+                    Button("Take it off the list", role: .destructive, action: remove)
+                    Button("Cancel", role: .cancel) {}
+                } message: { Text("Its lines and notes go on all your devices. The video in Photos stays.") }
             case .noAccess:
                 sign("lock.fill")
                 #if os(iOS)

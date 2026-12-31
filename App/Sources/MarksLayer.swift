@@ -18,7 +18,8 @@ import FormCheckCore
 
 struct MarksLayer: View {
     @Binding var marks: [Mark]
-    /// The tool in the hand; nil = only looking (touches pass through to what lies below).
+    /// The tool in the hand. Nil = nothing is drawn, but a tap on a mark still picks it; touches anywhere else pass
+    /// through to what lies below. (Only looking: the parent switches hit testing off.)
     var tool: MarkKind?
     var colour: Int = 0
     /// The mark that is picked (it shows handles and can be moved or removed); shared with `MarkTools`.
@@ -57,17 +58,15 @@ struct MarksLayer: View {
     var body: some View {
         GeometryReader { geo in
             let size = geo.size
-            let picked = tool == nil ? nil : selected
             Canvas { context, canvas in
                 let painter = MarksPainter(size: canvas)
-                for m in marks { painter.draw(m, picked: m.id == picked, in: &context) }
+                for m in marks { painter.draw(m, picked: m.id == selected, in: &context) }
                 if let m = unfinished(size) { painter.draw(m, picked: false, in: &context) }
                 if let leg, stroke?.far != true { painter.cornerWaits(leg, colour: colour, in: &context) }
             }
-            .contentShape(Rectangle())
+            .contentShape(reach(size))
             .highPriorityGesture(drag(size))
         }
-        .allowsHitTesting(tool != nil)
         .accessibilityElement()
         .accessibilityLabel("Marks on the video")
         .accessibilityValue(count(marks.count, "mark"))
@@ -85,11 +84,29 @@ struct MarksLayer: View {
 
     // MARK: The finger
 
+    /// Where touches are taken: everywhere with a tool in the hand or a mark picked (a tap beside it lets it go),
+    /// otherwise only close to the marks.
+    private func reach(_ size: CGSize) -> Path {
+        if tool != nil || selected != nil { return Path(CGRect(origin: .zero, size: size)) }
+        var lines = Path()
+        for m in marks {
+            let p = MarkRules.points(m).map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
+            guard let first = p.first else { continue }
+            if m.knownKind == .circle {
+                let r = MarkRules.radius(MarkRules.points(m), aspect: aspect(size)) * size.height
+                lines.addEllipse(in: CGRect(x: first.x - r, y: first.y - r, width: 2 * r, height: 2 * r))
+            } else {
+                lines.addLines(p)
+            }
+        }
+        return lines.strokedPath(StrokeStyle(lineWidth: 2 * Self.strokeReach, lineCap: .round, lineJoin: .round))
+    }
+
     private func drag(_ size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .updating($touching) { _, state, _ in state = true }
             .onChanged { v in
-                guard tool != nil, size.width > 1, size.height > 1 else { return }
+                guard size.width > 1, size.height > 1 else { return }
                 if stroke == nil || stroke?.start != v.startLocation { begin(v.startLocation, size) }
                 follow(v, size)
             }
@@ -132,6 +149,8 @@ struct MarksLayer: View {
             replace(MarkRules.moved(was, dx: dx, dy: dy))
         case .draw:
             if selected != nil { selected = nil }
+            // Without a tool a drag draws nothing.
+            guard tool != nil else { break }
             if tool == .free {
                 if MarkRules.distance(p, s.points[s.points.count - 1], aspect: aspect(size)) * size.height >= 1.5 { s.points.append(p) }
                 // Lifting the finger may shift it a little: that is no new movement.
@@ -158,7 +177,7 @@ struct MarksLayer: View {
 
     private func finish(_ v: DragGesture.Value, _ size: CGSize) {
         restTimer?.cancel()
-        guard let s = stroke, let tool else { return }
+        guard let s = stroke else { return }
         stroke = nil
         let a = aspect(size), shortest = Self.shortest / size.height
         if let leg {
@@ -174,7 +193,7 @@ struct MarksLayer: View {
             selected = MarkRules.hits(marks, at: s.points[0], aspect: a, tolerance: Self.strokeReach / size.height).first
             return
         }
-        guard case .draw = s.act else { return }
+        guard case .draw = s.act, let tool else { return }
         if tool == .angle {
             if let p = MarkRules.finished(.line, s.points, aspect: a, shortest: shortest) { MarksDraft.shared.start(p, owner: me) }
         } else if let p = MarkRules.finished(tool, s.points, aspect: a, held: s.held, shortest: shortest) {

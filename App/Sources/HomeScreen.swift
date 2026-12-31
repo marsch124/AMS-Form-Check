@@ -12,7 +12,7 @@ struct HomeScreen: View {
         let person = nav.person(in: data)
         let offered = Keep.offered(in: data)
         Page {
-            if let notice = store.storageNotice { NoticeCard(text: notice, alarm: store.saveProblem != nil, id: "home-notice") }
+            if let notice = store.storageNotice { NoticeCard(text: notice, alarm: store.storageAlarm, id: "home-notice") }
             PersonSwitch()
             ForEach(Sport.allCases) { sport in
                 let moves = data.liveMovements.filter { $0.knownSport == sport }
@@ -136,6 +136,8 @@ struct MovementScreen: View {
             let own = ClipRules.clips(in: data, person: person?.id ?? "", movement: id).filter { !$0.isModel }
             let models = ClipRules.models(in: data, movement: id)
             Page(maxWidth: 900) {
+                // On a wide window the first screen stands beside this page and says it already.
+                if !nav.wide, let notice = store.storageNotice { NoticeCard(text: notice, alarm: store.storageAlarm, id: "movement-notice") }
                 if nav.wide { PersonSwitchSmall() }
                 HStack(spacing: Theme.gap) {
                     Button { nav.sheet = .film(id) } label: { Label("Film", systemImage: "video.fill") }

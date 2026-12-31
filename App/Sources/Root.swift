@@ -56,7 +56,9 @@ struct RootView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let wide = geo.size.width >= 760
+            // The whole window's height, also while a keyboard covers part of it. A large iPhone on its side is wide but low.
+            let height = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+            let wide = geo.size.width >= 760 && height >= 520
             HStack(spacing: 0) {
                 if wide {
                     NavigationStack { HomeScreen().navigationDestination(for: Route.self) { _ in EmptyView() } }
@@ -107,6 +109,7 @@ struct RootView: View {
             .modifier(TestLook())
         }
         .onAppear { store.firstScreenShown(); DispatchQueue.main.async { openForPictures() }; betterNames() }
+        .onChange(of: store.hasReadSharedFile) { _, read in if read { betterNames() } }
         .onChange(of: phase) { _, new in
             if new == .active { store.cameToFront(); betterNames() }
             else {
@@ -118,15 +121,15 @@ struct RootView: View {
 
     /// A clip filmed before Photos had given its video an iCloud name holds a name only this device knows.
     /// Each time the app comes to the front, such clips are asked again; with the iCloud name the other devices
-    /// can play them too.
+    /// can play them too. Only once the shared file has been read: before that this device may hold an old list.
     private func betterNames() {
-        guard !store.isTestRun else { return }
+        guard !store.isTestRun, store.hasReadSharedFile else { return }
         let waiting = store.data.liveClips.filter { $0.cloudID.hasPrefix("local:") }
         guard !waiting.isEmpty else { return }
         Task {
             for clip in waiting {
                 if let name = await Library.shared.betterID(for: clip), name != clip.cloudID {
-                    store.updateClip(clip.id) { $0.cloudID = name }
+                    store.setCloudName(clip.id, name)
                 }
             }
         }

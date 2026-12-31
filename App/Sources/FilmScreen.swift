@@ -46,8 +46,14 @@ struct FilmScreen: View {
     }
 
     private var isUnsaved: Bool { if case .unsaved = take.phase { true } else { false } }
-    /// Once a take is safe (or on its way into Photos) there is nothing left to cancel.
-    private var leaveWord: String { switch take.phase { case .saving, .saved: "Done"; default: "Cancel" } }
+    /// While a take is on its way into Photos the page stays; the line below says why.
+    private var isSaving: Bool { take.phase == .finishing || take.phase == .saving }
+    /// Once a take is safe there is nothing left to cancel; one that is not saved is kept, not cancelled.
+    private var leaveWord: String {
+        switch take.phase { case .saved: "Done"; case .unsaved: "Close"; case .finishing, .saving: "Saving …"; default: "Cancel" }
+    }
+    private var leaveSymbol: String { isSaving ? "hourglass" : leaveWord == "Done" ? "checkmark" : "xmark" }
+    @State private var askingLeft = false
 
     // MARK: The picture
 
@@ -60,8 +66,8 @@ struct FilmScreen: View {
         .clipped()
         .overlay(alignment: .top) {
             HStack(spacing: 8) {
-                Button { dismiss() } label: { overPicture(leaveWord, leaveWord == "Done" ? "checkmark" : "xmark") }
-                    .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityIdentifier("film-cancel")
+                Button { dismiss() } label: { overPicture(leaveWord, leaveSymbol) }
+                    .buttonStyle(.plain).disabled(isSaving).keyboardShortcut(.cancelAction).accessibilityIdentifier("film-cancel")
                 Spacer(minLength: 0)
                 if take.phase == .idle, showsCamera {
                     Button { take.switchCamera() } label: { overPicture(take.front ? "Use back" : "Use front", "arrow.triangle.2.circlepath.camera") }
@@ -127,13 +133,16 @@ struct FilmScreen: View {
             }
             .foregroundStyle(colour)
             switch take.phase {
-            case .idle: idle
+            case .idle:
+                if !take.left.isEmpty { leftOver }
+                idle
             case .counting, .starting, .filming:
                 Button { take.stop() } label: { Label("Stop", systemImage: "stop.fill").imageScale(.large) }
                     .buttonStyle(MainButtonStyle(colour: colour)).accessibilityIdentifier("film-stop")
                 line(stopLine)
             case .finishing, .saving:
-                HStack(spacing: 8) { ProgressView(); Text("Saving into Photos …").font(.subheadline) }.frame(minHeight: 50)
+                HStack(spacing: 8) { ProgressView(); Text("Saving into Photos … You can leave this page when it is done.").font(.subheadline).fixedSize(horizontal: false, vertical: true) }
+                    .frame(minHeight: 50).accessibilityElement(children: .combine).accessibilityIdentifier("film-saving")
             case .saved(let id):
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 20, weight: .bold)).foregroundStyle(colour)
@@ -147,7 +156,7 @@ struct FilmScreen: View {
                         .buttonStyle(MainButtonStyle(colour: colour)).accessibilityIdentifier("film-look")
                 }
             case .unsaved(let why):
-                trouble("This take is not saved yet. \(why) Cancel lets it go.")
+                trouble(why)
                 HStack(spacing: Theme.gap) {
                     if library.access == .denied { SettingsButton(colour: colour) }
                     Button { take.save() } label: { Label("Save again", systemImage: "arrow.clockwise") }
@@ -155,6 +164,23 @@ struct FilmScreen: View {
                 }
             }
             if low { Spacer(minLength: 0) }
+        }
+    }
+    /// A take that never reached Photos, from an earlier visit.
+    private var leftOver: some View {
+        VStack(alignment: .leading, spacing: Theme.gap) {
+            Text(take.leftWords).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("film-left")
+            HStack(spacing: Theme.gap) {
+                Button { take.saveLeft() } label: { Label("Save it", systemImage: "square.and.arrow.down") }
+                    .buttonStyle(MainButtonStyle(colour: colour)).accessibilityIdentifier("film-left-save")
+                Button { askingLeft = true } label: { Label("Remove it", systemImage: "trash") }
+                    .buttonStyle(TintButtonStyle(colour: colour, height: 50)).accessibilityIdentifier("film-left-remove")
+                    .confirmationDialog("Remove this take?", isPresented: $askingLeft, titleVisibility: .visible) {
+                        Button("Remove it", role: .destructive) { take.removeLeft() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { Text("It is not in Photos, so it cannot be brought back.") }
+            }
         }
     }
     @ViewBuilder private var idle: some View {
@@ -304,7 +330,7 @@ struct BringInButton: View {
             .disabled(work.working)
             .accessibilityIdentifier(asModel ? "bringin-menu-model" : "bringin-menu")
             if let p = work.progress {
-                HStack(spacing: 6) { ProgressView().controlSize(.small); Text(p).font(.footnote).foregroundStyle(.secondary) }
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text(p).font(.footnote).monospacedDigit().foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                     .padding(.leading, 4).accessibilityElement(children: .combine).accessibilityIdentifier("bringin-progress")
             }
             if let n = work.note {

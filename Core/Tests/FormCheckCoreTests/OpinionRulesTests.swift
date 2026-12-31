@@ -41,6 +41,12 @@ final class OpinionRulesTests: XCTestCase {
 
     func testSpentLine() { XCTAssertEqual(OpinionRules.spentLine(spent: 0.37, limit: 5), "Spent this month: $0.37 of $5.00") }
 
+    func testAQuestionWithoutAnAnswerCountsAsTheMostOneCanCost() {
+        XCTAssertEqual(OpinionRules.mostForOne, 0.1576, accuracy: 0.000001)
+        XCTAssertEqual(OpinionRules.guessedWords(OpinionRules.mostForOne),
+                       "$0.16 was counted without an answer: counted as the most one question can cost.")
+    }
+
     func testAPastedKeyIsCleaned() {
         XCTAssertEqual(OpinionRules.cleanKey("  sk-ant-invented-000000000000\n"), "sk-ant-invented-000000000000")
         XCTAssertNil(OpinionRules.cleanKey("hello"))
