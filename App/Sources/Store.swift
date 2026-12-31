@@ -63,6 +63,7 @@ final class Store: ObservableObject {
     @Published private(set) var data = FormCheckData() { didSet { allKept = nil } }
     /// The other person's clips (see `TogetherLink`): for the screens only, never written to a file.
     @Published var guests: [SharedClip] = [] { didSet { allKept = nil; keepBorrowed(oldValue) } }
+    func keepBorrowed() { keepBorrowed(guests) }
     private func keepBorrowed(_ from: [SharedClip]) {
         guard hasReadSharedFile, !from.isEmpty else { return }
         let b = Together.borrowed(by: FormCheckData.merged(Starter.data(), data), from: from)
@@ -641,6 +642,7 @@ final class Store: ObservableObject {
     /// The same change to several clips, written once.
     @discardableResult func updateClips(_ ids: [String], _ body: (inout Clip) -> Void) -> Bool {
         let wanted = Set(ids)
+        defer { keepBorrowed(guests) }
         return change { d in
             let now = Date.stamp
             for i in d.clips.indices where wanted.contains(d.clips[i].id) && !d.clips[i].isRemoved {

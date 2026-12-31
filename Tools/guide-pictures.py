@@ -5,15 +5,15 @@ right, bottom) and made small. The numbered circles sit in GuideView.swift (`Gui
 import json, os, sys
 from PIL import Image
 CUT = {   # guide part: (picture, left, top, right, bottom)
-    "home": ("home", 0, 0.06, 1, 0.62),
-    "film": ("film", 0, 0, 1, 1),
-    "clip": ("clip", 0, 0.06, 1, 1),
-    "marks": ("lines", 0, 0.06, 1, 1),
-    "figure": ("figure", 0, 0.12, 1, 0.75),
-    "beside": ("beside", 0, 0.06, 1, 1),
-    "together": ("togetheron", 0, 0.06, 1, 0.62),
-    "opinion": ("opinion", 0, 0.06, 1, 0.7),
-    "data": ("settings", 0, 0.06, 1, 1),
+    "home": ("home", 0, 0.13, 1, 0.91),
+    "film": ("film", 0, 0.07, 1, 0.96),
+    "clip": ("clip", 0, 0.13, 1, 0.97),
+    "marks": ("lines", 0, 0.13, 1, 0.97),
+    "figure": ("figure", 0, 0.13, 1, 0.97),
+    "beside": ("beside", 0, 0.13, 1, 0.97),
+    "together": ("togetheron", 0, 0.13, 1, 0.56),
+    "opinion": ("opinion", 0, 0.07, 1, 0.32),
+    "data": ("offered", 0, 0.13, 1, 0.578),
 }
 src = sys.argv[1]
 assets = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "App", "Resources", "Assets.xcassets")

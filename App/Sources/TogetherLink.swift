@@ -129,7 +129,8 @@ final class TogetherLink: ObservableObject {
 
     /// Down first, then up. One at a time; asked again meanwhile, it runs once more afterwards.
     func sync() {
-        guard !Self.off, !halted, !filming else { return }
+        // Before the list was read, what his clips borrow from the shared ones could not be kept.
+        guard !Self.off, !halted, !filming, store?.hasReadSharedFile == true else { return }
         if busy { again = true; return }
         busy = true
         let hold = BackgroundHold("Share clips")
@@ -184,7 +185,7 @@ final class TogetherLink: ObservableObject {
         }
     }
     private func become(_ new: Role, url: URL?) {
-        role = new; shareURL = url
+        role = new; shareURL = url; notice = ""
         known = [:]; token = nil
         defaults.set(new.rawValue, forKey: "togetherRole")
         defaults.set(url?.absoluteString, forKey: "togetherURL")
@@ -192,7 +193,7 @@ final class TogetherLink: ObservableObject {
     }
     private func forget() {
         role = .none; shareURL = nil; known = [:]; token = nil; waiting = 0; waitsForWiFi = false; lastSynced = nil
-        for k in ["togetherRole", "togetherURL", "togetherOwner", "togetherJoined"] { defaults.removeObject(forKey: k) }
+        for k in ["togetherRole", "togetherURL", "togetherOwner", "togetherJoined", "togetherMade"] { defaults.removeObject(forKey: k) }
         photosClosed = false; elsewhere = 0; tryAgain = [:]; leaving = false; other = .unknown
         try? FileManager.default.removeItem(at: Self.folder)
         try? FileManager.default.removeItem(at: Self.videoFile("").deletingLastPathComponent())
@@ -438,6 +439,10 @@ final class TogetherLink: ObservableObject {
     }
     private func join(_ invitation: CKShare.Metadata) async {
         let owner = invitation.share.recordID.zoneID.ownerName
+        if leaving {
+            await end()
+            if role != .none { notice += " Open the invitation again afterwards."; return }
+        }
         // Two links at once would send the clips to where the other one no longer looks.
         if role == .owner || (role == .member && defaults.string(forKey: "togetherOwner") != owner) {
             notice = "This device already shares clips. Press Stop sharing first, then open the invitation again."
@@ -448,6 +453,7 @@ final class TogetherLink: ObservableObject {
             _ = try await container.accept(invitation)
             defaults.set(owner, forKey: "togetherOwner")
             joinedAt = Date()
+            defaults.set(invitation.share.creationDate, forKey: "togetherMade")
             become(.member, url: nil)
         } catch { notice = Self.words(error, later: false) }
     }
@@ -459,10 +465,20 @@ final class TogetherLink: ObservableObject {
         await alone { await end() }
         stopping = false
     }
+    private func currentShare() async throws -> CKShare? {
+        do { return try await db.record(for: CKRecord.ID(recordName: CKRecordNameZoneWideShare, zoneID: zoneID)) as? CKShare }
+        catch let e as CKError where e.code == .unknownItem { return nil }
+    }
     private func end() async {
         busy = true
         defer { busy = false }
         do {
+            // A Stop from long ago must not end a sharing that was made anew since, on another device.
+            let share = try await currentShare()
+            if role == .owner, let now = share?.url, let then = shareURL, now != then { leaving = false; become(.owner, url: now); return }
+            if role == .member, let now = share?.creationDate, let then = defaults.object(forKey: "togetherMade") as? Date, abs(now.timeIntervalSince(then)) > 1 {
+                leaving = false; defaults.set(now, forKey: "togetherMade"); become(.member, url: nil); return
+            }
             if role == .member {
                 // The place belongs to the other one: what was put there is taken out before leaving it.
                 // Another device of the same person may still be sending: looked at again until nothing is left.

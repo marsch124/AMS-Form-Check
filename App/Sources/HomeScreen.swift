@@ -50,7 +50,7 @@ struct HomeScreen: View {
                 } label: { Label("Film", systemImage: "video.fill").frame(maxWidth: .infinity, minHeight: 50) }
                     .buttonStyle(MainButtonStyle(colour: Theme.sport(.golf))).accessibilityIdentifier("home-film")
                 #endif
-                Button { nav.sheet = .editMovement(nil) } label: { Label("Add a movement", systemImage: "plus") }
+                Button { nav.sheet = .editMovement(nil) } label: { Label("Add a movement", systemImage: "plus").lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 6) }
                     .buttonStyle(MainButtonStyle(colour: Theme.people)).accessibilityIdentifier("home-add-movement")
             }
             .padding(.top, 6)

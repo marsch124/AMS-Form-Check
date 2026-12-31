@@ -116,7 +116,7 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .togetherInvitation)) { _ in join() }
         .onChange(of: store.waitingToShare) { _, waits in if !waits, link.role != .none { link.sync() } }
         .onAppear { link.attach(store); link.cameToFront(); join(); store.firstScreenShown(); DispatchQueue.main.async { openForPictures() }; betterNames() }
-        .onChange(of: store.hasReadSharedFile) { _, read in if read { betterNames(); link.cameToFront() } }
+        .onChange(of: store.hasReadSharedFile) { _, read in if read { betterNames(); store.keepBorrowed(); link.cameToFront() } }
         .onChange(of: phase) { _, new in
             if new == .active { store.cameToFront(); betterNames(); link.cameToFront() }
             else {

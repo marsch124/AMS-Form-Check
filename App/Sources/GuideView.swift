@@ -78,7 +78,15 @@ struct GuidePicture: View {
 
     static func marks(_ id: String) -> [Mark] {
         switch id {
-        default: return []
+        case "home": [Mark(n: 1, x: 0.04, y: 0.096), Mark(n: 2, x: 0.93, y: 0.205), Mark(n: 3, x: 0.5, y: 0.269), Mark(n: 4, x: 0.54, y: 0.917)]
+        case "film": [Mark(n: 1, x: 0.05, y: 0.837), Mark(n: 2, x: 0.37, y: 0.837), Mark(n: 3, x: 0.7, y: 0.371)]
+        case "clip": [Mark(n: 1, x: 0.19, y: 0.80), Mark(n: 2, x: 0.62, y: 0.86), Mark(n: 3, x: 0.05, y: 0.929), Mark(n: 4, x: 0.29, y: 0.929), Mark(n: 5, x: 0.81, y: 0.86)]
+        case "marks": [Mark(n: 1, x: 0.05, y: 0.737), Mark(n: 2, x: 0.65, y: 0.313), Mark(n: 3, x: 0.62, y: 0.737), Mark(n: 4, x: 0.72, y: 0.81)]
+        case "figure": [Mark(n: 1, x: 0.22, y: 0.863)]
+        case "beside": [Mark(n: 1, x: 0.18, y: 0.929), Mark(n: 2, x: 0.05, y: 0.786), Mark(n: 3, x: 0.75, y: 0.613), Mark(n: 4, x: 0.61, y: 0.857)]
+        case "together": [Mark(n: 1, x: 0.05, y: 0.588), Mark(n: 2, x: 0.95, y: 0.173)]
+        case "opinion": [Mark(n: 2, x: 0.05, y: 0.76)]
+        default: []
         }
     }
     private var name: String { "guide-" + part.id }

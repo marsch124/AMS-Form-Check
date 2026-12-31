@@ -8,7 +8,7 @@
 #     -derivedDataPath <dd> PRODUCT_BUNDLE_IDENTIFIER=com.schabbauer.AMSFormCheck.lookcheck \
 #     CODE_SIGN_IDENTITY=- CODE_SIGN_ENTITLEMENTS="" CODE_SIGNING_REQUIRED=NO
 set -e
-APP="$1"; OUT="$2"; HERE="$(cd "$(dirname "$0")" && pwd)"
+APP="$(cd "$1" && pwd -P)"; OUT="$2"; HERE="$(cd "$(dirname "$0")" && pwd)"
 [ -d "$APP" ] && [ -n "$OUT" ] || { echo "usage: mac-pictures.sh <built .app> <out-folder>"; exit 1; }
 mkdir -p "$OUT"
 WINID="${TMPDIR:-/tmp}/AMSFormCheck-winid"
