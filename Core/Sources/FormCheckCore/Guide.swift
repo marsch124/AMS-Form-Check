@@ -31,14 +31,79 @@ public enum Guide {
     /// The colours of the parts (day). The app's Theme uses the same values.
     public enum Hex {
         public static let people = "4B4FBF"
-        public static let marks = "7449C4"
-        public static let figure = "B36A0E"
+        public static let marks = "C2337F"
+        public static let figure = "6B7A12"
         public static let opinion = "8A3FA0"
         public static let storage = "5B6B7F"
         /// Alarms only.
         public static let alarm = "D92D20"
     }
 
-    public static let parts: [Part] = []
-    public static let signs: [Sign] = []
+    public static let parts: [Part] = [
+        Part(id: "home", title: "Your movements", symbol: "list.bullet", hex: Hex.people, lines: [
+            "Pick who is filmed at the top: each person has their own clips.",
+            "Every movement sits under its sport: Golf green, Swim blue, Run amber.",
+            "Tap a movement to see its clips, newest first.",
+            "\"Add a movement\" makes one of your own.",
+        ]),
+        Part(id: "film", title: "Film and bring in", symbol: "video.fill", hex: Sport.golf.hex, lines: [
+            "Film counts down, films a few seconds in slow motion and stops by itself.",
+            "\"I press\" lets the person holding the iPhone start and stop.",
+            "Each clip is saved in Photos; Form Check only remembers which video it is.",
+            "\"Bring in\" takes videos from Photos, or a file from another camera.",
+        ]),
+        Part(id: "clip", title: "One clip", symbol: "play.rectangle.fill", hex: Sport.swim.hex, lines: [
+            "Play at an eighth, a quarter, half or full speed, or step one picture at a time.",
+            "Cut sets where the clip starts and ends; the video in Photos is never changed.",
+            "Set the key moment, such as impact, so clips can be lined up.",
+            "Details holds the star, what you were working on, and a note.",
+        ]),
+        Part(id: "marks", title: "Lines", symbol: "pencil.tip", hex: Hex.marks, lines: [
+            "Pick Line, Angle, Circle, Free or Arrow and draw on the picture.",
+            "An angle shows its degrees.",
+            "Rest your finger at the end of a free line and it turns straight.",
+            "Tap a line to move or remove it; Hide puts all lines away.",
+        ]),
+        Part(id: "figure", title: "Stick figure", symbol: "figure.stand", hex: Hex.figure, lines: [
+            "Figure draws a stick figure over the body it finds in the picture.",
+            "It needs the whole body in view and good light.",
+        ]),
+        Part(id: "beside", title: "Beside", symbol: "rectangle.split.2x1", hex: Sport.run.hex, lines: [
+            "Beside puts a clip next to last time, or next to a model clip.",
+            "Switch between Side by side and On top.",
+            "Both clips run on one clock and meet at the key moment.",
+            "Earlier and Later shift the other clip one picture at a time.",
+        ]),
+        Part(id: "opinion", title: "Opinion", symbol: "text.bubble.fill", hex: Hex.opinion, lines: [
+            "Opinion sends up to 8 still pictures of the clip to Claude and shows a short answer.",
+            "It happens only when you press the button, with your own key from Settings.",
+            "A monthly limit keeps the cost down.",
+        ]),
+        Part(id: "data", title: "Your clips and data", symbol: "icloud.fill", hex: Hex.storage, lines: [
+            "The videos stay in Photos; iCloud Photos brings them to your iPad and Mac.",
+            "The list, the notes and the lines are kept in iCloud and on each device.",
+            "Clips without a star are offered for removal after 3 months; nothing goes by itself.",
+            "A safety copy of the list is made each day you use the app.",
+        ]),
+    ]
+
+    public static let signs: [Sign] = [
+        Sign(id: "golf", symbol: Sport.golf.symbol, hex: Sport.golf.hex, name: "Green", meaning: "Golf."),
+        Sign(id: "swim", symbol: Sport.swim.symbol, hex: Sport.swim.hex, name: "Blue", meaning: "Swimming."),
+        Sign(id: "run", symbol: Sport.run.symbol, hex: Sport.run.hex, name: "Amber", meaning: "Running."),
+        Sign(id: "other", symbol: Sport.other.symbol, hex: Sport.other.hex, name: "Purple", meaning: "A movement of your own."),
+        Sign(id: "person", symbol: "person.fill", hex: Hex.people, name: "Indigo person", meaning: "Whose clips are shown."),
+        Sign(id: "star", symbol: "star.fill", hex: "C99A06", name: "Yellow star", meaning: "A good clip: kept, never offered for removal."),
+        Sign(id: "model", symbol: "person.crop.rectangle.badge.plus", hex: Sport.golf.hex, name: "\"Model\"", meaning: "A professional's or coach's clip, to compare with."),
+        Sign(id: "moment", symbol: "flag.fill", hex: Sport.swim.hex, name: "Flag", meaning: "The key moment (impact, foot strike, hand entry) clips are lined up at."),
+        Sign(id: "cut", symbol: "scissors", hex: Sport.swim.hex, name: "Scissors", meaning: "Cut: where the clip starts and ends."),
+        Sign(id: "marks", symbol: "angle", hex: Hex.marks, name: "Pink tools", meaning: "Lines you draw on a clip."),
+        Sign(id: "hide", symbol: "eye.slash", hex: Hex.marks, name: "Eye with a line", meaning: "The lines are hidden, not removed."),
+        Sign(id: "figure", symbol: "figure.stand", hex: Hex.figure, name: "Olive figure", meaning: "The stick figure is drawn over the body."),
+        Sign(id: "beside", symbol: "rectangle.split.2x1", hex: Sport.run.hex, name: "Two boxes", meaning: "Two clips beside each other."),
+        Sign(id: "opinion", symbol: "text.bubble.fill", hex: Hex.opinion, name: "Plum speech bubble", meaning: "An opinion from Claude; sends pictures only when pressed."),
+        Sign(id: "old", symbol: "clock.arrow.circlepath", hex: Hex.storage, name: "Clock with an arrow", meaning: "Clips older than 3 months without a star."),
+        Sign(id: "cloud", symbol: "icloud.fill", hex: Hex.storage, name: "Grey cloud", meaning: "A line about iCloud and saving."),
+        Sign(id: "alarm", symbol: "exclamationmark.triangle.fill", hex: Hex.alarm, name: "Red triangle", meaning: "Something could not be saved, read or found, or is not allowed."),
+    ]
 }

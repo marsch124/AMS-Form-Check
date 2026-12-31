@@ -7,8 +7,8 @@ import AppKit
 #endif
 
 // The look: tight spacing, Apple's text sizes, a large icon in a full-colour square on every row.
-// Golf = green · Swim = blue · Run = amber · a movement of his own = purple · people = indigo · marks = purple ·
-// the stick figure = amber · the opinion = plum · grey-blue = iCloud, saving and the app's own pages.
+// Golf = green · Swim = blue · Run = amber · a movement of his own = purple · people = indigo · marks = pink ·
+// the stick figure = olive · the opinion = plum · grey-blue = iCloud, saving and the app's own pages.
 // Red is kept for alarms (something could not be saved or read). No teal.
 
 extension Color {
@@ -30,8 +30,8 @@ enum Theme {
         #endif
     }
     static let people = pair(Guide.Hex.people, "8E92F5")
-    static let marks = pair(Guide.Hex.marks, "A98BF0")
-    static let figure = pair(Guide.Hex.figure, "F0A63C")
+    static let marks = pair(Guide.Hex.marks, "F06FB5")
+    static let figure = pair(Guide.Hex.figure, "B7CC4A")
     static let opinion = pair(Guide.Hex.opinion, "D08AE6")
     static let storage = pair(Guide.Hex.storage, "8493A8")
     /// Alarms only.
