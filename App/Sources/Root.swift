@@ -106,12 +106,28 @@ struct RootView: View {
             .environmentObject(store).environmentObject(nav)
             .modifier(TestLook())
         }
-        .onAppear { store.firstScreenShown(); DispatchQueue.main.async { openForPictures() } }
+        .onAppear { store.firstScreenShown(); DispatchQueue.main.async { openForPictures() }; betterNames() }
         .onChange(of: phase) { _, new in
-            if new == .active { store.cameToFront() }
+            if new == .active { store.cameToFront(); betterNames() }
             else {
                 store.flush()
                 if new == .background { store.wentToBack() }
+            }
+        }
+    }
+
+    /// A clip filmed before Photos had given its video an iCloud name holds a name only this device knows.
+    /// Each time the app comes to the front, such clips are asked again; with the iCloud name the other devices
+    /// can play them too.
+    private func betterNames() {
+        guard !store.isTestRun else { return }
+        let waiting = store.data.liveClips.filter { $0.cloudID.hasPrefix("local:") }
+        guard !waiting.isEmpty else { return }
+        Task {
+            for clip in waiting {
+                if let name = await Library.shared.betterID(for: clip), name != clip.cloudID {
+                    store.updateClip(clip.id) { $0.cloudID = name }
+                }
             }
         }
     }

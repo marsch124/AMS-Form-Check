@@ -5,7 +5,7 @@ final class FormCheckUITests: XCTestCase {
     private func start(_ extra: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "-uitest"] + extra
+        app.launchArguments = ["-demo", "-uiTesting"] + extra
         app.launch()
         return app
     }

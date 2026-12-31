@@ -141,7 +141,6 @@ struct MovementScreen: View {
                     Button { nav.sheet = .film(id) } label: { Label("Film", systemImage: "video.fill") }
                         .buttonStyle(MainButtonStyle(colour: colour)).accessibilityIdentifier("movement-film")
                     BringInButton(movementID: id, personID: person?.id ?? "p_1")
-                        .accessibilityIdentifier("movement-bring-in")
                 }
                 if own.isEmpty {
                     Card { Text("No clips of \(m.title) for \(person?.name ?? "you") yet. Film one, or bring one in from Photos or a file.")
@@ -154,7 +153,6 @@ struct MovementScreen: View {
                     .font(.footnote).foregroundStyle(.secondary).padding(.leading, 4).fixedSize(horizontal: false, vertical: true)
                 if !models.isEmpty { grid(models, sport) }
                 BringInButton(movementID: id, personID: person?.id ?? "p_1", asModel: true)
-                    .accessibilityIdentifier("movement-bring-in-model")
             }
             .navigationTitle("\(sport.title) · \(m.title)")
             .tint(colour)

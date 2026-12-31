@@ -1,32 +1,33 @@
 import AppKit
 import CoreGraphics
 
-// App icon: a calm gold with a gentle light-to-deep fall, and ONE white hand-drawn symbol — an hourglass: a bar
-// on top and below, two sides crossing in the middle, the sand's level above and its mound below. 24-point grid,
-// one 1.9 stroke with round ends, no fill, opaque on iPhone (TestFlight refuses transparency). Hand-drawn,
-// because Apple's licence does not allow SF Symbols in app icons.   Run from the repo:  swift Tools/make-icon.swift
-let top = CGColor(red: 0xEC / 255.0, green: 0xA8 / 255.0, blue: 0x1C / 255.0, alpha: 1)
-let bottom = CGColor(red: 0xCB / 255.0, green: 0x78 / 255.0, blue: 0x08 / 255.0, alpha: 1)
+// App icon: a calm indigo with a gentle light-to-deep fall, and ONE white hand-drawn symbol — a picture of a
+// video (a frame with round corners) with an angle drawn on it: two lines from one corner and the small arc
+// between them. That is what Form Check does to a clip. 24-point grid, one 1.9 stroke with round ends, no fill,
+// opaque on iPhone (TestFlight refuses transparency). Hand-drawn, because Apple's licence does not allow
+// SF Symbols in app icons.   Run from the repo:  swift Tools/make-icon.swift
+let top = CGColor(red: 0x5E / 255.0, green: 0x63 / 255.0, blue: 0xD6 / 255.0, alpha: 1)
+let bottom = CGColor(red: 0x3F / 255.0, green: 0x43 / 255.0, blue: 0xAE / 255.0, alpha: 1)
 func symbol(_ ctx: CGContext) {
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
-    let bars = CGMutablePath()
-    bars.move(to: p(6.8, 4.6)); bars.addCurve(to: p(17.3, 4.6), control1: p(10.3, 4.4), control2: p(13.8, 4.4))
-    bars.move(to: p(6.9, 19.4)); bars.addCurve(to: p(17.3, 19.4), control1: p(10.4, 19.6), control2: p(13.9, 19.6))
-    ctx.addPath(bars)
-    // The two sides, crossing a little off the middle, as if drawn by hand.
-    let sides = CGMutablePath()
-    sides.move(to: p(7.6, 4.9))
-    sides.addCurve(to: p(11.9, 12.0), control1: p(7.7, 8.0), control2: p(9.2, 10.4))
-    sides.addCurve(to: p(16.2, 19.2), control1: p(14.7, 13.7), control2: p(16.1, 16.2))
-    sides.move(to: p(16.4, 4.9))
-    sides.addCurve(to: p(12.1, 12.0), control1: p(16.3, 8.0), control2: p(14.8, 10.4))
-    sides.addCurve(to: p(7.8, 19.2), control1: p(9.4, 13.7), control2: p(8.0, 16.1))
-    ctx.addPath(sides)
-    // The sand: its level above, its mound below.
-    let sand = CGMutablePath()
-    sand.move(to: p(9.7, 8.0)); sand.addCurve(to: p(14.3, 7.95), control1: p(11.2, 8.15), control2: p(12.8, 8.1))
-    sand.move(to: p(10.0, 17.6)); sand.addCurve(to: p(14.0, 17.6), control1: p(11.2, 15.9), control2: p(12.8, 15.9))
-    ctx.addPath(sand)
+    // The frame of the video: four sides with round corners, not quite ruler-straight.
+    let frame = CGMutablePath()
+    frame.move(to: p(6.6, 4.7))
+    frame.addCurve(to: p(17.5, 4.8), control1: p(10.2, 4.5), control2: p(13.9, 4.6))
+    frame.addCurve(to: p(20.2, 7.5), control1: p(19.2, 4.8), control2: p(20.2, 5.8))
+    frame.addCurve(to: p(20.1, 16.6), control1: p(20.4, 10.5), control2: p(20.3, 13.6))
+    frame.addCurve(to: p(17.4, 19.3), control1: p(20.1, 18.3), control2: p(19.1, 19.3))
+    frame.addCurve(to: p(6.5, 19.2), control1: p(13.8, 19.5), control2: p(10.1, 19.4))
+    frame.addCurve(to: p(3.8, 16.5), control1: p(4.8, 19.2), control2: p(3.8, 18.2))
+    frame.addCurve(to: p(3.9, 7.4), control1: p(3.6, 13.5), control2: p(3.7, 10.4))
+    frame.addCurve(to: p(6.6, 4.7), control1: p(3.9, 5.7), control2: p(4.9, 4.7))
+    ctx.addPath(frame)
+    // The angle drawn on it: one line along the ground, one leaning up, and the arc between them.
+    let mark = CGMutablePath()
+    mark.move(to: p(16.6, 15.7)); mark.addCurve(to: p(7.6, 15.6), control1: p(13.6, 15.8), control2: p(10.6, 15.75))
+    mark.addCurve(to: p(13.4, 8.2), control1: p(9.5, 13.1), control2: p(11.4, 10.7))
+    mark.move(to: p(11.6, 15.5)); mark.addCurve(to: p(10.2, 12.5), control1: p(11.6, 14.3), control2: p(11.1, 13.3))
+    ctx.addPath(mark)
     ctx.setLineWidth(1.9); ctx.strokePath()
 }
 /// `tile`: the part of the canvas the coloured tile fills (1 = edge to edge, for iPhone; the Mac tile is smaller and rounded).
