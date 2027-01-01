@@ -82,3 +82,12 @@ Golf green, Swim blue, Run amber, own movements purple; people indigo, lines pin
 
 ## 9. Owed
 Pictures in How it works (paused for all apps until 31 December 2026).
+
+## Search in long pick lists (0.2.1)
+
+- `App/Sources/SearchPick.swift` is the shared list, copied unchanged from AMS-Claude-Rules.
+- Beside a clip, Pick (`beside-pick`): the same clips in the same order and sections as before (own "Clips", each other person by name, "Model clips"; `ClipRules.beside`). A row reads day, time and club or pace; a starred clip has a star; the one shown is ticked. The player's keys wait while the list is open.
+- First page, Film (`home-film`, iPhone and iPad): every movement as "Sport: name"; picking one opens the camera.
+- Clip details, Movement (`info-movement`): same list; Cancel and Save wait while it is open.
+- Not changed: Person (two or three names), Bring in (two choices).
+- Tests: `Tests/SearchPickTests.swift` (no app needed), `BesideListTests` in Core, screen test `testFindingTheClipBeside`.

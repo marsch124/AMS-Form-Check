@@ -13,6 +13,10 @@ public struct ChangeEntry: Sendable, Equatable, Identifiable {
 
 public enum ChangeLog {
     public static let entries: [ChangeEntry] = [
+        ChangeEntry(version: "0.2.1", date: "1 Jan 2027", new: [
+            "Pick, beside a clip: the other clips now stand in a list with a search on top, ready to type in. Type a date as it is written, such as 15 Dec, or the club or a name. Before: one long menu to scroll.",
+            "Film, on the first page, and Movement in a clip's details open the same kind of list with a search.",
+        ], changed: [], fixed: []),
         ChangeEntry(version: "0.2", date: "31 Dec 2026", new: [
             "10 in a row: Form Check films ten times by itself. After each take it saves, and 10, 15, 20 or 30 seconds later (Settings; the countdown is part of it) it films the next. You never touch the iPhone; Stop ends the row and keeps what is there.",
             "Golf swings are cut by themselves around the sound of the hit: 2.5 seconds before it, 1.7 after it, and the hit is set as the impact. The microphone is only used to find the hit; no sound is kept. When no hit is heard the clip stays whole and the page says so. You can switch it off in Settings.",

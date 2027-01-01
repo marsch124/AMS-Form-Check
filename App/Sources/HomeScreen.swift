@@ -6,6 +6,7 @@ struct HomeScreen: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var nav: Nav
     @Environment(\.colorScheme) private var scheme
+    @State private var filming = false
 
     var body: some View {
         let data = store.all
@@ -43,12 +44,13 @@ struct HomeScreen: View {
             }
             HStack(spacing: Theme.gap) {
                 #if os(iOS)      // the Mac does not film
-                Menu {
-                    ForEach(data.liveMovements) { m in
-                        Button { nav.selected = m.id; nav.sheet = .film(m.id) } label: { Label("\(m.knownSport.title): \(m.title)", systemImage: m.knownSport.symbol) }
-                    }
-                } label: { Label("Film", systemImage: "video.fill").frame(maxWidth: .infinity, minHeight: 50) }
+                Button { filming = true } label: { Label("Film", systemImage: "video.fill").frame(maxWidth: .infinity, minHeight: 50) }
                     .buttonStyle(MainButtonStyle(colour: Theme.sport(.golf))).accessibilityIdentifier("home-film")
+                    .searchPick(isPresented: $filming, items: data.liveMovements.map { PickItem(id: $0.id, name: "\($0.knownSport.title): \($0.title)", symbol: $0.knownSport.symbol) },
+                                tint: Theme.ink(Theme.sport(.golf), scheme), key: "home-film", afterClose: true) { id in
+                        nav.selected = id
+                        nav.sheet = .film(id)
+                    }
                 #endif
                 Button { nav.sheet = .editMovement(nil) } label: { Label("Add a movement", systemImage: "plus").lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 6) }
                     .buttonStyle(MainButtonStyle(colour: Theme.people)).accessibilityIdentifier("home-add-movement")

@@ -28,6 +28,16 @@ public enum ClipRules {
     public static func models(in data: FormCheckData, movement: String) -> [Clip] {
         data.liveClips.filter { $0.movementID == movement && $0.isModel }.sorted { ($0.takenAt, $0.id) > ($1.takenAt, $1.id) }
     }
+    /// The clips that can stand beside one, in the order they are offered: his own ("Clips"), then the other
+    /// people's of the same movement under their names, newest first, then the model clips. Never the clip itself.
+    public static func beside(_ clip: Clip, in data: FormCheckData) -> [(section: String, clip: Clip)] {
+        let own = clips(in: data, person: clip.personID, movement: clip.movementID).filter { $0.id != clip.id && !$0.isModel }
+        let others = data.liveClips.filter { $0.movementID == clip.movementID && $0.personID != clip.personID && !$0.isModel }.sorted { $0.takenAt > $1.takenAt }
+        var out = own.map { (section: "Clips", clip: $0) }
+        for p in data.livePersons { out += others.filter { $0.personID == p.id }.map { (section: p.name, clip: $0) } }
+        out += models(in: data, movement: clip.movementID).filter { $0.id != clip.id }.map { (section: "Model clips", clip: $0) }
+        return out
+    }
     /// "Last time": the same person's newest own clip of the same movement taken BEFORE this one. Never a model clip.
     public static func lastTime(before clip: Clip, in data: FormCheckData) -> Clip? {
         data.liveClips.filter {

@@ -1,0 +1,1 @@
+0.2.1: on a clip, press Beside and then Pick. The other clips stand in a list with a search on top. Film and a clip's Movement have the same list.

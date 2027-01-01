@@ -5,7 +5,7 @@ import Foundation
 // Each part has one picture of the real screen, "guide-<id>" in the app's assets (made by Tools/guide-pictures.py).
 
 public enum Guide {
-    public static let appVersion = "0.2"
+    public static let appVersion = "0.2.1"
 
     /// One mark or colour with its meaning in a few plain words.
     public struct Sign: Sendable, Equatable, Identifiable {
@@ -73,6 +73,7 @@ public enum Guide {
         ]),
         Part(id: "beside", title: "Beside", symbol: "rectangle.split.2x1", hex: Sport.run.hex, lines: [
             "Beside puts a clip next to last time, or next to a model clip.",
+            "Pick lists every other clip, with a search on top.",
             "Switch between Side by side and On top.",
             "Both clips run on one clock and meet at the key moment.",
             "Earlier and Later shift the other clip one picture at a time.",

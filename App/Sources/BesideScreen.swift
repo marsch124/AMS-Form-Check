@@ -17,6 +17,8 @@ struct BesideScreen: View {
     @State private var through = 0.5
     @State private var figure = false
     @State private var picked: String?
+    /// The list of other clips is open: the keys are its.
+    @State private var picking = false
     @State private var momentSave: Task<Void, Never>?
     @State private var onTop = false
     @State private var attempt = 0
@@ -151,7 +153,7 @@ struct BesideScreen: View {
             let span = pair.span
             PlayerBar(clock: pair.clock, from: span.from, to: span.to, moment: 0, cut: nil, colour: main, id: "beside-scrub",
                       words: { Words.around($0) }) { pair.seek(to: $0) }
-            PlayerTransport(playing: pair.playing, colour: main, name: "beside", keys: onTop && nav.sheet == nil,
+            PlayerTransport(playing: pair.playing, colour: main, name: "beside", keys: onTop && nav.sheet == nil && !picking,
                             step: { pair.step($0) }, toggle: { pair.toggle() })
             PlayerSpeeds(rate: $pair.rate, colour: main, name: "beside")
             HStack(spacing: Theme.gap) {
@@ -215,15 +217,13 @@ struct BesideScreen: View {
     private func picker(_ clip: Clip, _ other: Clip?, _ main: Color) -> some View {
         let data = store.all
         let last = ClipRules.lastTime(before: clip, in: data)
-        let own = ClipRules.clips(in: data, person: clip.personID, movement: clip.movementID).filter { $0.id != clip.id && !$0.isModel }
+        let choices = ClipRules.beside(clip, in: data)
         let models = ClipRules.models(in: data, movement: clip.movementID).filter { $0.id != clip.id }
         let model = models.first
-        // The same movement by the other people on the list.
-        let others = data.liveClips.filter { $0.movementID == clip.movementID && $0.personID != clip.personID && !$0.isModel }.sorted { $0.takenAt > $1.takenAt }
         let isLast = other != nil && other?.id == last?.id
         let isModel = other != nil && !isLast && other?.id == model?.id
         return HStack(spacing: Theme.gap) {
-            if !own.isEmpty || !models.isEmpty || !others.isEmpty {
+            if !choices.isEmpty {
                 Text("Beside:").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink(main, scheme)).fixedSize()
                 if let last {
                     PlayerTile(title: "Last time", symbol: "clock.arrow.circlepath", colour: main, on: isLast, id: "beside-last") { pick(last.id) }
@@ -231,27 +231,21 @@ struct BesideScreen: View {
                 if let model {
                     PlayerTile(title: "Model clip", symbol: "person.fill.checkmark", colour: main, on: isModel, id: "beside-model") { pick(model.id) }
                 }
-                Menu {
-                    if !own.isEmpty { Section("Clips") { ForEach(own) { row($0, other) } } }
-                    ForEach(data.livePersons.filter { p in others.contains { $0.personID == p.id } }) { p in
-                        Section(p.name) { ForEach(others.filter { $0.personID == p.id }) { row($0, other) } }
-                    }
-                    if !models.isEmpty { Section("Model clips") { ForEach(models) { row($0, other) } } }
-                } label: {
+                Button { picking = true } label: {
                     PlayerTileFace(title: "Pick", symbol: "list.bullet", colour: main, on: other != nil && !isLast && !isModel)
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .buttonStyle(.plain)
                 .accessibilityLabel("Pick another clip").accessibilityIdentifier("beside-pick")
+                .searchPick(isPresented: $picking, items: choices.map { row($0.clip, $0.section) }, chosen: Set([other?.id].compactMap { $0 }),
+                            tint: Theme.ink(main, scheme), key: "beside-pick") { pick($0) }
             }
         }
     }
 
-    private func row(_ c: Clip, _ other: Clip?) -> some View {
+    private func row(_ c: Clip, _ section: String) -> PickItem<String> {
         var words = Words.day(c.takenAt) + ", " + c.takenAt.formatted(date: .omitted, time: .shortened)
         if !c.detail.isEmpty { words += " · " + c.detail }
-        return Button { pick(c.id) } label: {
-            if c.id == other?.id { Label(words, systemImage: "checkmark") } else if c.star { Label(words, systemImage: "star.fill") } else { Text(words) }
-        }
+        return PickItem(id: c.id, name: words, section: section, symbol: c.star ? "star.fill" : nil)
     }
 
     private func pick(_ new: String) {

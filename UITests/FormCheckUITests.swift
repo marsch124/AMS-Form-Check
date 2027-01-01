@@ -48,3 +48,37 @@ final class FormCheckUITests: XCTestCase {
         XCTAssertTrue(any(app, "film-look").waitForExistence(timeout: 60), "after the countdown and the take it is saved")
     }
 }
+
+extension FormCheckUITests {
+    /// The model clip is found by typing in the list, and then stands beside.
+    func testFindingTheClipBeside() {
+        let app = XCUIApplication(); app.launchArguments = ["-demo", "-uiTesting", "-open", "clip"]; app.launch()
+        let q = { (id: String) in app.descendants(matching: .any)[id].firstMatch }
+        XCTAssertTrue(q("clip-beside").waitForExistence(timeout: 90)); q("clip-beside").tap()
+        XCTAssertTrue(q("beside-pick").waitForExistence(timeout: 60)); q("beside-pick").tap()
+        let search = q("beside-pick-search")
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        let all = XCTAttachment(screenshot: app.screenshot()); all.name = "clip-list"; all.lifetime = .keepAlways; add(all)
+        search.typeText("model")
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "beside-pick-row-"))
+        XCTAssertEqual(rows.count, 1)
+        rows.firstMatch.tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(q("beside-model").isSelected)
+    }
+
+    #if os(iOS)
+    /// Film: the movement is found by typing, and the camera page opens once the list is gone.
+    func testFindingTheMovementToFilm() {
+        let app = XCUIApplication(); app.launchArguments = ["-demo", "-uiTesting"]; app.launch()
+        let q = { (id: String) in app.descendants(matching: .any)[id].firstMatch }
+        XCTAssertTrue(q("home-film").waitForExistence(timeout: 60))
+        for _ in 0..<6 where !q("home-film").isHittable { app.swipeUp(velocity: .slow) }
+        q("home-film").tap()
+        let search = q("home-film-search")
+        XCTAssertTrue(search.waitForExistence(timeout: 10)); search.typeText("driv")
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-film-row-")).firstMatch.tap()
+        XCTAssertTrue(q("film-mode-row").waitForExistence(timeout: 60), "the film page")
+    }
+    #endif
+}

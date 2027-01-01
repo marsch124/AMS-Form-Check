@@ -5,6 +5,8 @@ import FormCheckCore
 struct SaveBar: ViewModifier {
     var title: String
     var canSave = true
+    /// A pick list is open over the page: Escape and Enter are its.
+    var waiting = false
     var save: () -> Void
     @Environment(\.dismiss) private var dismiss
     func body(content: Content) -> some View {
@@ -12,9 +14,9 @@ struct SaveBar: ViewModifier {
             content
                 .navigationTitle(title).inlineTitle()
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.accessibilityIdentifier("sheet-cancel") }
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(waiting).accessibilityIdentifier("sheet-cancel") }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") { Keyboard.endEditing(); save() }.fontWeight(.semibold).disabled(!canSave).macProminent()
+                        Button("Save") { Keyboard.endEditing(); save() }.fontWeight(.semibold).disabled(!canSave || waiting).macProminent()
                             .accessibilityIdentifier("sheet-save")
                     }
                 }
@@ -53,6 +55,8 @@ struct ClipInfoSheet: View {
     @State private var gone = false
     @State private var busy = false
     @State private var problem = ""
+    @State private var listOpen = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let data = store.all
@@ -87,9 +91,8 @@ struct ClipInfoSheet: View {
                         HStack {
                             Text("Movement").font(.subheadline.weight(.semibold))
                             Spacer()
-                            Picker("Movement", selection: bind(\.movementID)) {
-                                ForEach(data.liveMovements) { m in Text("\(m.knownSport.title): \(m.title)").tag(m.id) }
-                            }.labelsHidden().accessibilityIdentifier("info-movement")
+                            SearchPickButton(items: data.liveMovements.map { PickItem(id: $0.id, name: "\($0.knownSport.title): \($0.title)", symbol: $0.knownSport.symbol) },
+                                             chosen: [bind(\.movementID).wrappedValue], tint: Theme.ink(colour, scheme), key: "info-movement", isOpen: $listOpen) { bind(\.movementID).wrappedValue = $0 }
                         }
                         HStack {
                             Text("Person").font(.subheadline.weight(.semibold))
@@ -107,7 +110,7 @@ struct ClipInfoSheet: View {
             }
         }
         .alert("This clip was removed on another device.", isPresented: $gone) { Button("OK", role: .cancel) { dismiss() } }
-        .modifier(SaveBar(title: "Clip details") {
+        .modifier(SaveBar(title: "Clip details", waiting: listOpen) {
             save()
         })
         .onAppear { if draft == nil { draft = data.clip(id); opened = draft } }
